@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Ponto Aleatório</string>
-    <string name="title_activity_main">Ponto Aleatório</string>
+    <string name="app_name">Randopoint</string>
+    <string name="title_activity_main">Randopoint</string>
     <string name="package_name">app.randonautica.prototipo</string>
     <string name="custom_url_scheme">app.randonautica.prototipo</string>
 </resources>

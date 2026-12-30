@@ -1,92 +1,104 @@
 <!doctype html>
-<html lang="pt-BR">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#10110f" />
-    <meta name="description" content="Descubra um destino aleatório perto de você." />
-    <title>Ponto Aleatório</title>
+    <meta name="description" content="Find a new way through the familiar." />
+    <link rel="icon" type="image/svg+xml" href="/randopoint-owl.svg" />
+    <title>Randopoint</title>
   </head>
   <body>
     <main class="app-shell">
       <header class="topbar">
-        <a class="brand" href="#" aria-label="Ponto Aleatório">
-          <span class="brand-mark" aria-hidden="true"><span></span></span>
-          <span>PONTO<span class="brand-light">ALEATÓRIO</span></span>
+        <a class="brand" href="#" data-i18n-aria-label="brandAria">
+          <img class="owl-mark" src="/randopoint-owl.svg" data-i18n-alt="owlAlt" alt="Carved stone owl emblem" />
+          <span class="brand-name">RANDO<span>POINT</span></span>
         </a>
-        <button class="icon-button" id="locate-button" aria-label="Centralizar no meu local" title="Minha localização">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M12 2v3m0 14v3M2 12h3m14 0h3M19.07 4.93l-2.12 2.12M7.05 16.95l-2.12 2.12m14.14 0-2.12-2.12M7.05 7.05 4.93 4.93"></path></svg>
+        <button class="icon-button" id="locate-button" data-i18n-aria-label="locateAria" data-i18n-title="locateTitle">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"></path><circle cx="12" cy="10" r="2.5"></circle></svg>
         </button>
       </header>
 
-      <section class="map-wrap" aria-label="Mapa do destino">
+      <section class="map-wrap" data-i18n-aria-label="mapAria">
         <div id="map"></div>
         <div class="map-vignette"></div>
-        <div class="map-label"><span class="live-dot"></span><span id="location-status">LOCALIZAÇÃO NÃO DEFINIDA</span></div>
+        <div class="map-label"><span class="live-dot"></span><span id="location-status" data-i18n="locationFinding">FINDING YOUR LOCATION</span></div>
         <div id="toast" class="toast" role="status" aria-live="polite"></div>
       </section>
 
       <section class="panel">
         <div class="panel-handle"></div>
-        <div class="eyebrow"><span class="eyebrow-line"></span> UM CONVITE AO ACASO</div>
-        <h1>Para onde<br /><em>hoje?</em></h1>
-        <p class="intro">Cada destino é uma jornada. Seu progresso fica salvo neste aparelho.</p>
+        <div class="eyebrow"><span class="eyebrow-line"></span> <span data-i18n="eyebrow">FOLLOW THE UNEXPECTED</span></div>
+        <h1><span data-i18n="headlineFirst">What waits</span><br /><em data-i18n="headlineSecond">out there?</em></h1>
+        <p class="intro" data-i18n="intro">Just beyond the familiar, there may be something worth finding.</p>
 
-        <div class="mode-picker" role="group" aria-label="Modo de jogo">
-          <button class="mode-button active" data-mode="hardcore" type="button">HARDCORE</button>
-          <button class="mode-button" data-mode="noob" type="button">NOOB</button>
+        <div class="score-board">
+          <div class="score-primary">
+            <span class="score-kicker"><span id="current-mode-label">HARDCORE</span> <span data-i18n="scoreLabel">SCORE</span></span>
+            <strong><span id="current-score">0</span><small data-i18n="scoreSuffix">PTS</small></strong>
+          </div>
+          <div class="score-secondary">
+            <div><span data-i18n="hardcoreLabel">HARDCORE</span><strong id="hardcore-score">0</strong></div>
+            <div><span data-i18n="casualLabel">CASUAL</span><strong id="casual-score">0</strong></div>
+          </div>
+        </div>
+        <p class="score-rules" data-i18n="scoreRules">100 arrival · up to 100 distance · 50 no-skip bonus</p>
+
+        <div class="mode-switcher">
+          <button class="mode-toggle" id="mode-toggle" type="button" aria-expanded="false" aria-controls="mode-menu">
+            <span data-i18n="modeToggle">PLAY MODE</span><strong id="mode-menu-label">HARDCORE</strong><span class="mode-chevron" aria-hidden="true">⌄</span>
+          </button>
+          <div class="mode-menu hidden" id="mode-menu">
+            <button class="mode-option" data-mode="hardcore" type="button"><strong data-i18n="hardcoreLabel">HARDCORE</strong><small data-i18n="hardcoreMenuDescription">One active destination at a time</small></button>
+            <button class="mode-option" data-mode="noob" type="button"><strong data-i18n="casualLabel">CASUAL</strong><small data-i18n="casualMenuDescription">Arrive to unlock another today</small></button>
+          </div>
         </div>
         <p class="mode-description" id="mode-description"></p>
-        <div class="score-strip">
-          <div class="score-main"><span id="current-mode-label">HARDCORE</span><strong><span id="current-score">0</span><small> pts</small></strong></div>
-          <div class="score-other"><span>HARDCORE</span><strong id="hardcore-score">0</strong></div>
-          <div class="score-other"><span>NOOB</span><strong id="noob-score">0</strong></div>
-        </div>
-        <p class="score-rules">Chegada 100 pts · distância até +100 · sem pular +50</p>
 
         <div class="distance-control">
           <div class="distance-heading">
-            <label for="radius">CAMINHADA MÁXIMA</label>
+          <label for="radius" data-i18n="distanceLimit">WALKING DISTANCE LIMIT</label>
             <output id="radius-value" for="radius">2 km</output>
           </div>
           <input id="radius" type="range" min="500" max="5000" step="500" value="2000" />
-          <div class="range-labels"><span>500 m</span><span>5 km pela rede de caminhos</span></div>
+          <div class="range-labels"><span>500 m</span><span data-i18n="fiveKmPaths">5 km along mapped paths</span></div>
         </div>
 
-        <button class="generate-button" id="generate-button">
+        <button class="generate-button" id="generate-button" type="button">
           <span class="button-icon" aria-hidden="true">✳</span>
-          <span id="generate-label">GERAR DESTINO</span>
+          <span id="generate-label" data-i18n="revealDestination">REVEAL A DESTINATION</span>
           <span class="button-arrow" aria-hidden="true">↗</span>
         </button>
 
         <div class="destination-card hidden" id="destination-card">
           <div class="destination-symbol" aria-hidden="true">◎</div>
           <div class="destination-copy">
-            <span class="destination-label">SEU PRÓXIMO PONTO</span>
+            <span class="destination-label" data-i18n="activeDestination">YOUR ACTIVE DESTINATION</span>
             <strong id="destination-distance">—</strong>
             <small id="destination-coordinates">—</small>
           </div>
-          <button class="route-button" id="route-button" aria-label="Abrir navegação">↗</button>
+          <button class="route-button" id="route-button" data-i18n-aria-label="directionsAria" data-i18n-title="directionsTitle">↗</button>
         </div>
-        <button class="arrived-button hidden" id="arrived-button" type="button">CHEGUEI AO PONTO</button>
+        <button class="arrived-button hidden" id="arrived-button" type="button" data-i18n="arrivedButton">I'M HERE — LOG THIS VISIT</button>
 
         <section class="arrival-editor hidden" id="arrival-editor">
-          <label for="visit-comment">ANOTAÇÃO (OPCIONAL)</label>
-          <textarea id="visit-comment" maxlength="280" placeholder="O que você encontrou por lá?"></textarea>
-          <label class="photo-picker" for="visit-photo"><span aria-hidden="true">＋</span> ADICIONAR FOTO (OPCIONAL)</label>
+          <label for="visit-comment" data-i18n="noteLabel">NOTE (OPTIONAL)</label>
+          <textarea id="visit-comment" maxlength="280" data-i18n-placeholder="notePlaceholder" placeholder="What did you find here?"></textarea>
+          <label class="photo-picker" for="visit-photo" data-i18n="addPhoto">ADD A PHOTO (OPTIONAL)</label>
           <input id="visit-photo" class="file-input" type="file" accept="image/*" capture="environment" />
-          <img id="photo-preview" class="photo-preview hidden" alt="Prévia da foto do local" />
-          <button class="save-visit-button" id="save-visit-button" type="button">SALVAR PONTO VISITADO</button>
+          <img id="photo-preview" class="photo-preview hidden" data-i18n-alt="photoAlt" alt="Preview of your destination photo" />
+          <button class="save-visit-button" id="save-visit-button" type="button" data-i18n="saveVisit">SAVE VISITED PLACE</button>
         </section>
 
         <section class="visited-section">
-          <div class="visited-heading"><span>PONTOS VISITADOS</span><strong id="visited-count">0</strong></div>
-          <p id="visited-empty">Os pontos que você registrar aparecerão aqui e no mapa.</p>
+          <div class="visited-heading"><span data-i18n="discoveries">YOUR DISCOVERIES</span><strong id="visited-count">0</strong></div>
+          <p id="visited-empty" data-i18n="discoveriesEmpty">Places you log will appear here and on the map.</p>
           <div id="visited-list"></div>
         </section>
 
-        <p class="privacy-note"><span aria-hidden="true">⌖</span> Fotos, anotações e pontuação ficam neste aparelho. Mapa e caminhos usam internet; a busca envia uma área aproximada.</p>
-        <footer>MAPA © OPENSTREETMAP CONTRIBUTORS</footer>
+        <p class="privacy-note"><span aria-hidden="true">⌖</span> <span data-i18n="privacy">Photos, notes, and scores stay on this device. Maps and path data use the internet.</span></p>
+        <footer data-i18n="mapAttribution">MAP DATA © OPENSTREETMAP CONTRIBUTORS</footer>
       </section>
     </main>
     <script type="module" src="/src/main.js"></script>

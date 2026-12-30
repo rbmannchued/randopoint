@@ -1,3 +1,5 @@
+import { t } from "./i18n.js";
+
 const OVERPASS_SERVERS = [
   "https://overpass-api.de/api/interpreter",
   "https://overpass.kumi.systems/api/interpreter",
@@ -21,7 +23,7 @@ export function distanceMeters(a, b) {
 }
 
 function roundedCenter(point) {
-  // A consulta pública usa o centro arredondado, não a coordenada exata do GPS.
+  // Use a rounded center for the public data query, not the exact GPS coordinate.
   return {
     lat: Math.round(point.lat * 1000) / 1000,
     lng: Math.round(point.lng * 1000) / 1000,
@@ -57,9 +59,9 @@ async function fetchOverpass(query) {
         body: `data=${encodeURIComponent(query)}`,
         signal: controller.signal,
       });
-      if (!response.ok) throw new Error(`Overpass respondeu ${response.status}.`);
+      if (!response.ok) throw new Error(t("overpassStatus", { status: response.status }));
       const data = await response.json();
-      if (!Array.isArray(data.elements)) throw new Error("Resposta do mapa incompleta.");
+      if (!Array.isArray(data.elements)) throw new Error(t("mapResponseIncomplete"));
       return data.elements;
     } catch (error) {
       lastError = error;
@@ -68,9 +70,9 @@ async function fetchOverpass(query) {
     }
   }
   if (lastError?.name === "AbortError") {
-    throw new Error("A busca de caminhos demorou demais. Tente novamente com internet.");
+    throw new Error(t("pathSearchTimeout"));
   }
-  throw new Error("Não consegui carregar caminhos do OpenStreetMap agora. Tente novamente.");
+  throw new Error(t("pathDataUnavailable"));
 }
 
 function normalizeAccess(value) {
@@ -173,7 +175,7 @@ function isOnWater(point, water) {
   for (const ring of water.rings) {
     if (pointInRing(point, ring)) return true;
   }
-  // rios mapeados como linha ganham uma margem conservadora de 25 m.
+  // Mapped river centerlines receive a conservative 25 m buffer.
   for (const [a, b] of water.lines) {
     const minLat = Math.min(a.lat, b.lat) - 0.00035;
     const maxLat = Math.max(a.lat, b.lat) + 0.00035;
@@ -315,7 +317,7 @@ async function getGraph(origin) {
   if (cachedGraph?.key === cacheKey) return cachedGraph.graph;
   const data = await fetchOverpass(overpassQuery(center, 6500));
   const graph = buildGraph(data);
-  if (graph.nodes.size < 2) throw new Error("Não encontrei caminhos públicos mapeados nesta área.");
+  if (graph.nodes.size < 2) throw new Error(t("noMappedPaths"));
   cachedGraph = { key: cacheKey, graph };
   return graph;
 }
@@ -324,7 +326,7 @@ export async function findWalkableDestination(origin, maxDistanceMeters, visited
   const graph = await getGraph(origin);
   const snappedStart = nearestNode(origin, graph);
   if (!snappedStart || snappedStart.meters > 250) {
-    throw new Error("Não encontrei um caminho caminhável suficientemente perto da sua posição.");
+    throw new Error(t("noNearbyWalkablePath"));
   }
 
   const availableNetworkDistance = Math.max(0, maxDistanceMeters - snappedStart.meters);
@@ -342,7 +344,7 @@ export async function findWalkableDestination(origin, maxDistanceMeters, visited
   }
 
   if (!candidates.length) {
-    throw new Error("Não achei um ponto novo e caminhável nesse raio. Aumente a distância e tente novamente.");
+    throw new Error(t("noNewWalkablePoint"));
   }
 
   const chosen = candidates[Math.floor(Math.random() * candidates.length)];

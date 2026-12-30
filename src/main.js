@@ -4,7 +4,10 @@ import { Browser } from "@capacitor/browser";
 import { Capacitor } from "@capacitor/core";
 import { completeVisit, deleteVisit, getVisits, loadState, saveState } from "./storage.js";
 import { distanceMeters, findWalkableDestination } from "./routing.js";
+import { applyTranslations, locale, t } from "./i18n.js";
 import "./style.css";
+
+applyTranslations();
 
 const $ = (selector) => document.querySelector(selector);
 const radiusInput = $("#radius");
@@ -20,6 +23,8 @@ const arrivedButton = $("#arrived-button");
 const arrivalEditor = $("#arrival-editor");
 const photoInput = $("#visit-photo");
 const photoPreview = $("#photo-preview");
+const modeToggle = $("#mode-toggle");
+const modeMenu = $("#mode-menu");
 
 const DEFAULT_STATE = {
   mode: "hardcore",
@@ -40,19 +45,28 @@ let state;
 let visits = [];
 let previewUrl = null;
 let selectedPhoto = null;
+let locationWatchId = null;
+let startingLocationWatch = false;
+let locationAccuracy = Infinity;
+let renderedTargetId = null;
+let arrivalIsNear = false;
 const visitMarkers = new Map();
 
 const map = L.map("map", {
   zoomControl: false,
   attributionControl: true,
   scrollWheelZoom: false,
-}).setView([-23.5505, -46.6333], 13);
+}).setView([0, 0], 2);
 
 L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
   maxZoom: 19,
   attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
 }).addTo(map);
-L.control.zoom({ position: "bottomright" }).addTo(map);
+L.control.zoom({
+  position: "bottomright",
+  zoomInTitle: t("zoomIn"),
+  zoomOutTitle: t("zoomOut"),
+}).addTo(map);
 
 const userIcon = L.divIcon({ className: "", html: '<div class="user-marker"></div>', iconSize: [18, 18], iconAnchor: [9, 9] });
 const targetIcon = L.divIcon({ className: "", html: '<div class="target-marker"></div>', iconSize: [30, 30], iconAnchor: [6, 27] });
@@ -95,21 +109,31 @@ async function persistState() {
 }
 
 function formatRouteDistance(meters) {
-  if (meters < 1000) return `${Math.round(meters / 10) * 10} m pela rota`;
-  return `${(meters / 1000).toFixed(1)} km pela rota`;
+  if (meters < 1000) return t("metersRoute", { distance: Math.round(meters / 10) * 10 });
+  return t("kilometersRoute", {
+    distance: (meters / 1000).toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }),
+  });
 }
 
 function formatWalkTime(meters) {
   const minutes = Math.max(1, Math.round(meters / 75));
-  if (minutes < 60) return `~${minutes} min a pé · estimativa`;
-  return `~${Math.floor(minutes / 60)} h ${minutes % 60} min a pé · estimativa`;
+  if (minutes < 60) return t("minutesWalk", { minutes });
+  return t("hoursWalk", { hours: Math.floor(minutes / 60), minutes: minutes % 60 });
+}
+
+function modeName(mode) {
+  return t(mode === "noob" ? "casualLabel" : "hardcoreLabel");
 }
 
 function updateScores() {
-  $("#current-mode-label").textContent = state.mode.toUpperCase();
-  $("#current-score").textContent = state.scores[state.mode].toLocaleString("pt-BR");
-  $("#hardcore-score").textContent = state.scores.hardcore.toLocaleString("pt-BR");
-  $("#noob-score").textContent = state.scores.noob.toLocaleString("pt-BR");
+  $("#current-mode-label").textContent = modeName(state.mode);
+  $("#mode-menu-label").textContent = modeName(state.mode);
+  $("#current-score").textContent = state.scores[state.mode].toLocaleString(locale);
+  $("#hardcore-score").textContent = state.scores.hardcore.toLocaleString(locale);
+  $("#casual-score").textContent = state.scores.noob.toLocaleString(locale);
+  document.querySelectorAll(".mode-option").forEach((button) => {
+    button.classList.toggle("active", button.dataset.mode === state.mode);
+  });
 }
 
 function escapeHtml(value) {
@@ -123,10 +147,15 @@ function syncTargetOnMap() {
   if (directionLine) map.removeLayer(directionLine);
   const target = currentTarget();
   destinationCard.classList.toggle("hidden", !target);
-  arrivedButton.classList.toggle("hidden", !target);
-  arrivalEditor.classList.add("hidden");
+  if (renderedTargetId !== (target?.id ?? null)) {
+    renderedTargetId = target?.id ?? null;
+    arrivalIsNear = false;
+  }
 
-  if (!target) return;
+  if (!target) {
+    updateArrivalVisibility();
+    return;
+  }
   targetMarker = L.marker(target.location, { icon: targetIcon, zIndexOffset: 600 }).addTo(map);
   if (target.route?.length > 1) {
     directionLine = L.polyline(target.route, {
@@ -138,30 +167,42 @@ function syncTargetOnMap() {
   }
   $("#destination-distance").textContent = `${formatRouteDistance(target.routeMeters)} · ${formatWalkTime(target.routeMeters)}`;
   $("#destination-coordinates").textContent = `${target.location.lat.toFixed(5)}, ${target.location.lng.toFixed(5)}`;
+  updateArrivalVisibility();
+}
+
+function updateArrivalVisibility() {
+  const target = currentTarget();
+  if (!target || !userLocation) {
+    arrivalIsNear = false;
+    arrivedButton.classList.add("hidden");
+    return;
+  }
+  const distance = distanceMeters(userLocation, target.location);
+  if (locationAccuracy <= 100 && distance <= 100) arrivalIsNear = true;
+  else if (distance > 140 || locationAccuracy > 150) arrivalIsNear = false;
+  arrivedButton.classList.toggle("hidden", !arrivalIsNear);
 }
 
 function syncModeUI() {
-  document.querySelectorAll(".mode-button").forEach((button) => {
-    button.classList.toggle("active", button.dataset.mode === state.mode);
-  });
+  modeToggle.setAttribute("aria-label", t("modeToggleAria", { mode: modeName(state.mode) }));
   if (state.mode === "hardcore") {
-    modeDescription.textContent = "Um destino ativo por vez. Só gere o próximo depois de registrar a chegada.";
+    modeDescription.textContent = t("hardcoreModeDescription");
   } else {
-    modeDescription.textContent = "Um novo destino fica disponível por dia. Pontos não concluídos podem ser substituídos no dia seguinte.";
+    modeDescription.textContent = t("casualModeDescription");
   }
   const target = currentTarget();
   const alreadyGeneratedToday = state.noobGeneratedDay === localDayKey();
   if (target && state.mode === "hardcore") {
-    generateLabel.textContent = "CHEGUE AO PONTO PARA CONTINUAR";
+    generateLabel.textContent = t("reachHardcore");
     generateButton.disabled = true;
   } else if (target && state.mode === "noob" && alreadyGeneratedToday) {
-    generateLabel.textContent = "DESTINO DE HOJE ATIVO";
+    generateLabel.textContent = t("reachCasual");
     generateButton.disabled = true;
   } else if (state.mode === "noob" && alreadyGeneratedToday) {
-    generateLabel.textContent = "NOVO PONTO AMANHÃ";
-    generateButton.disabled = true;
+    generateLabel.textContent = t("revealAnother");
+    generateButton.disabled = false;
   } else {
-    generateLabel.textContent = state.mode === "noob" ? "GERAR PONTO DO DIA" : "GERAR DESTINO";
+    generateLabel.textContent = state.mode === "noob" ? t("revealToday") : t("revealDestination");
     generateButton.disabled = false;
   }
   updateScores();
@@ -170,14 +211,16 @@ function syncModeUI() {
 
 function updateRadiusLabel() {
   const meters = Number(radiusInput.value);
-  radiusValue.textContent = meters >= 1000 ? `${meters / 1000} km` : `${meters} m`;
+  radiusValue.textContent = meters >= 1000
+    ? `${(meters / 1000).toLocaleString(locale, { maximumFractionDigits: 1 })} km`
+    : `${meters.toLocaleString(locale)} m`;
 }
 
 function visitPopupHtml(visit, imageUrl) {
-  const date = new Date(visit.visitedAt).toLocaleDateString("pt-BR");
+  const date = new Date(visit.visitedAt).toLocaleDateString(locale);
   const comment = visit.comment ? `<p>${escapeHtml(visit.comment)}</p>` : "";
-  const photo = imageUrl ? `<img class="popup-photo" src="${imageUrl}" alt="Foto do ponto visitado">` : "";
-  return `<div class="visit-popup"><strong>VISITADO · ${date}</strong>${comment}${photo}<small>+${visit.scoreEarned} pts · ${formatRouteDistance(visit.routeMeters)}</small></div>`;
+  const photo = imageUrl ? `<img class="popup-photo" src="${imageUrl}" alt="${escapeHtml(t("photoFromPlace"))}">` : "";
+  return `<div class="visit-popup"><strong>${escapeHtml(t("visitedPopup", { date }))}</strong>${comment}${photo}<small>${escapeHtml(t("pointsDistance", { score: visit.scoreEarned.toLocaleString(locale), distance: formatRouteDistance(visit.routeMeters) }))}</small></div>`;
 }
 
 async function renderVisits() {
@@ -205,9 +248,9 @@ async function renderVisits() {
     summary.className = "visited-summary";
     summary.type = "button";
     const title = document.createElement("strong");
-    title.textContent = new Date(visit.visitedAt).toLocaleDateString("pt-BR");
-    const details = document.createElement("span");
-    details.textContent = `${visit.mode.toUpperCase()} · +${visit.scoreEarned} pts · ${formatRouteDistance(visit.routeMeters)}`;
+      title.textContent = new Date(visit.visitedAt).toLocaleDateString(locale);
+      const details = document.createElement("span");
+      details.textContent = `${modeName(visit.mode)} · ${t("pointsDistance", { score: visit.scoreEarned.toLocaleString(locale), distance: formatRouteDistance(visit.routeMeters) })}`;
     summary.append(title, details);
     summary.addEventListener("click", () => {
       map.setView(visit.location, 17, { animate: true });
@@ -223,18 +266,18 @@ async function renderVisits() {
     if (imageUrl) {
       const image = document.createElement("img");
       image.src = imageUrl;
-      image.alt = "Foto do ponto visitado";
+      image.alt = t("photoFromPlace");
       image.className = "visited-thumbnail";
       item.append(image);
     }
     const remove = document.createElement("button");
     remove.className = "delete-visit";
     remove.type = "button";
-    remove.textContent = "APAGAR MEMÓRIA";
+      remove.textContent = t("deleteMemory");
     remove.addEventListener("click", async () => {
       await deleteVisit(visit.id);
       await renderVisits();
-      showToast("Ponto e foto apagados deste aparelho. A pontuação permanece.");
+      showToast(t("deletedMemory"));
     });
     item.append(remove);
     list.append(item);
@@ -250,7 +293,7 @@ function clearPhotoPreview() {
 }
 
 async function compressPhoto(file) {
-  if (!file || !file.type.startsWith("image/")) throw new Error("Escolha um arquivo de imagem.");
+  if (!file || !file.type.startsWith("image/")) throw new Error(t("chooseImage"));
   try {
     const bitmap = await createImageBitmap(file);
     const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
@@ -259,47 +302,100 @@ async function compressPhoto(file) {
     canvas.height = Math.round(bitmap.height * scale);
     canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
     bitmap.close();
-    return await new Promise((resolve, reject) => canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error("Não consegui processar a foto.")), "image/jpeg", 0.78));
+    return await new Promise((resolve, reject) => canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error(t("processPhoto"))), "image/jpeg", 0.78));
   } catch (error) {
-    if (error instanceof Error && error.message === "Não consegui processar a foto.") throw error;
+    if (error instanceof Error && error.message === t("processPhoto")) throw error;
     return file;
   }
 }
 
-function getPosition() {
+function getPosition({ highAccuracy = false } = {}) {
   if (Capacitor.isNativePlatform()) {
-    return Geolocation.getCurrentPosition({ enableHighAccuracy: true, timeout: 15000, maximumAge: 10000 });
+    return Geolocation.getCurrentPosition({ enableHighAccuracy: highAccuracy, timeout: 15000, maximumAge: 15000 });
   }
   return new Promise((resolve, reject) => {
-    if (!navigator.geolocation) return reject(new Error("Este navegador não oferece localização."));
+    if (!navigator.geolocation) return reject(new Error(t("noBrowserLocation")));
     navigator.geolocation.getCurrentPosition(
       ({ coords }) => resolve({ coords }),
       reject,
-      { enableHighAccuracy: true, timeout: 15000, maximumAge: 10000 },
+      { enableHighAccuracy: highAccuracy, timeout: 15000, maximumAge: 15000 },
     );
   });
 }
 
-async function refreshLocation({ center = true } = {}) {
-  locationStatus.textContent = "LOCALIZANDO…";
+function applyPosition(position, { center = false } = {}) {
+  if (!position?.coords) return;
+  userLocation = { lat: position.coords.latitude, lng: position.coords.longitude };
+  locationAccuracy = Number.isFinite(position.coords.accuracy) ? position.coords.accuracy : Infinity;
+  if (!userMarker) userMarker = L.marker(userLocation, { icon: userIcon, zIndexOffset: 500 }).addTo(map);
+  else userMarker.setLatLng(userLocation);
+  locationStatus.textContent = locationAccuracy <= 100 ? t("locationUpdated") : t("locationApproximate");
+  if (center) map.setView(userLocation, 15, { animate: true });
+  updateArrivalVisibility();
+}
+
+async function refreshLocation({ center = true, highAccuracy = false } = {}) {
+  locationStatus.textContent = t("locationUpdating");
   try {
-    const position = await getPosition();
-    userLocation = { lat: position.coords.latitude, lng: position.coords.longitude };
-    if (!userMarker) userMarker = L.marker(userLocation, { icon: userIcon, zIndexOffset: 500 }).addTo(map);
-    else userMarker.setLatLng(userLocation);
-    locationStatus.textContent = "VOCÊ ESTÁ AQUI";
-    if (center) map.setView(userLocation, 15, { animate: true });
+    const position = await getPosition({ highAccuracy });
+    applyPosition(position, { center });
+    startLocationWatch();
     return userLocation;
   } catch (error) {
-    locationStatus.textContent = "LOCALIZAÇÃO NÃO DEFINIDA";
+    locationStatus.textContent = t("locationUnavailable");
     const message = error.code === 1
-      ? "Permita o acesso à localização nas configurações do app."
+      ? t("allowLocation")
       : error.code === 2
-        ? "Não foi possível obter sua localização. Verifique o GPS."
-        : "Ative a localização e tente novamente.";
+        ? t("couldNotGetLocation")
+        : t("turnOnLocation");
     showToast(message);
     throw error;
   }
+}
+
+async function startLocationWatch() {
+  if (locationWatchId || startingLocationWatch || document.visibilityState === "hidden") return;
+  startingLocationWatch = true;
+  const onPosition = (position, error) => {
+    if (position?.coords) {
+      applyPosition(position);
+      return;
+    }
+    if (error) {
+      locationStatus.textContent = t("locationSignalLost");
+      locationAccuracy = Infinity;
+      updateArrivalVisibility();
+    }
+  };
+  try {
+    if (Capacitor.isNativePlatform()) {
+      locationWatchId = await Geolocation.watchPosition({
+        enableHighAccuracy: false,
+        timeout: 30000,
+        maximumAge: 60000,
+        minimumUpdateInterval: 60000,
+      }, onPosition);
+    } else if (navigator.geolocation) {
+      locationWatchId = navigator.geolocation.watchPosition(
+        (position) => onPosition(position),
+        (error) => onPosition(null, error),
+        { enableHighAccuracy: false, maximumAge: 60000, timeout: 30000 },
+      );
+    }
+    if (document.visibilityState === "hidden") await stopLocationWatch();
+  } catch {
+    // Keep the last known location; the user can retry with the locate button.
+  } finally {
+    startingLocationWatch = false;
+  }
+}
+
+async function stopLocationWatch() {
+  if (!locationWatchId) return;
+  const id = locationWatchId;
+  locationWatchId = null;
+  if (Capacitor.isNativePlatform()) await Geolocation.clearWatch({ id });
+  else navigator.geolocation?.clearWatch(id);
 }
 
 function scoreForTarget(target) {
@@ -319,13 +415,13 @@ function newId() {
 
 async function generateTarget() {
   if (state.mode === "hardcore" && state.targets.hardcore) return;
-  if (state.mode === "noob" && state.noobGeneratedDay === localDayKey()) {
-    showToast("Você já liberou seu destino de hoje.");
+  if (state.mode === "noob" && state.noobGeneratedDay === localDayKey() && state.targets.noob) {
+    showToast(t("alreadyRevealed"));
     return;
   }
 
   generateButton.disabled = true;
-  generateLabel.textContent = "BUSCANDO CAMINHOS…";
+  generateLabel.textContent = t("searchingPaths");
   try {
     if (!userLocation) await refreshLocation({ center: false });
     const newTarget = await findWalkableDestination(
@@ -346,9 +442,9 @@ async function generateTarget() {
     await persistState();
     syncModeUI();
     map.fitBounds(L.latLngBounds(state.targets[state.mode].route).pad(0.25), { maxZoom: 16, animate: true });
-    showToast("Destino caminhável encontrado. A linha segue caminhos mapeados.");
+    showToast(t("destinationReady"));
   } catch (error) {
-    showToast(error.message || "Não consegui gerar um destino.");
+    showToast(error.message || t("couldNotFindDestination"));
   } finally {
     syncModeUI();
   }
@@ -359,17 +455,17 @@ async function beginArrival() {
   if (!target) return;
   arrivedButton.disabled = true;
   try {
-    const position = await getPosition();
-    userLocation = { lat: position.coords.latitude, lng: position.coords.longitude };
+    const position = await getPosition({ highAccuracy: true });
+    applyPosition(position);
     const gap = distanceMeters(userLocation, target.location);
     if (gap > 100) {
-      showToast(`Você ainda está a cerca de ${Math.round(gap)} m do ponto. Chegue a até 100 m para registrar.`);
+      showToast(t("tooFarToLog", { distance: Math.round(gap) }));
       return;
     }
     arrivalEditor.classList.remove("hidden");
     arrivalEditor.scrollIntoView({ behavior: "smooth", block: "nearest" });
   } catch {
-    showToast("Não consegui conferir sua localização. Ative o GPS e tente novamente.");
+    showToast(t("verifyLocation"));
   } finally {
     arrivedButton.disabled = false;
   }
@@ -406,9 +502,14 @@ async function saveArrival() {
     arrivalEditor.classList.add("hidden");
     await renderVisits();
     syncModeUI();
-    showToast(`Ponto salvo: +${points.total} pts (${points.base} chegada, +${points.distanceBonus} distância, +${points.cleanArrivalBonus} sem pular).`);
+    showToast(t("visitSaved", {
+      total: points.total.toLocaleString(locale),
+      base: points.base.toLocaleString(locale),
+      distance: points.distanceBonus.toLocaleString(locale),
+      clean: points.cleanArrivalBonus.toLocaleString(locale),
+    }));
   } catch {
-    showToast("Não consegui salvar no aparelho. Confira o espaço disponível.");
+    showToast(t("saveFailed"));
   } finally {
     saveButton.disabled = false;
   }
@@ -418,14 +519,14 @@ radiusInput.addEventListener("input", () => {
   updateRadiusLabel();
   if (state) {
     state.radiusMeters = Number(radiusInput.value);
-    persistState().catch(() => showToast("Não foi possível salvar a distância."));
+    persistState().catch(() => showToast(t("radiusSaveFailed")));
   }
 });
 
 generateButton.addEventListener("click", generateTarget);
 arrivedButton.addEventListener("click", beginArrival);
 $("#save-visit-button").addEventListener("click", saveArrival);
-locateButton.addEventListener("click", () => refreshLocation({ center: true }).catch(() => {}));
+locateButton.addEventListener("click", () => refreshLocation({ center: true, highAccuracy: true }).catch(() => {}));
 
 $("#route-button").addEventListener("click", () => {
   const target = currentTarget();
@@ -436,9 +537,17 @@ $("#route-button").addEventListener("click", () => {
   else window.open(url, "_blank", "noopener,noreferrer");
 });
 
-document.querySelectorAll(".mode-button").forEach((button) => {
+modeToggle.addEventListener("click", () => {
+  const isOpen = modeToggle.getAttribute("aria-expanded") === "true";
+  modeToggle.setAttribute("aria-expanded", String(!isOpen));
+  modeMenu.classList.toggle("hidden", isOpen);
+});
+
+document.querySelectorAll(".mode-option").forEach((button) => {
   button.addEventListener("click", async () => {
     state.mode = button.dataset.mode;
+    modeMenu.classList.add("hidden");
+    modeToggle.setAttribute("aria-expanded", "false");
     arrivalEditor.classList.add("hidden");
     $("#visit-comment").value = "";
     photoInput.value = "";
@@ -464,7 +573,16 @@ photoInput.addEventListener("change", async () => {
 });
 
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible" && state) syncModeUI();
+  if (document.visibilityState === "visible" && state) {
+    syncModeUI();
+    refreshLocation({ center: false }).catch(() => {});
+  } else {
+    stopLocationWatch().catch(() => {});
+  }
+});
+
+window.addEventListener("pagehide", () => {
+  stopLocationWatch().catch(() => {});
 });
 
 async function startApp() {
@@ -474,9 +592,15 @@ async function startApp() {
     updateRadiusLabel();
     syncModeUI();
     await renderVisits();
-    refreshLocation({ center: !currentTarget() }).catch(() => {});
+    const target = currentTarget();
+    if (target?.route?.length > 1) {
+      map.fitBounds(L.latLngBounds(target.route).pad(0.25), { maxZoom: 16 });
+    } else if (target?.location) {
+      map.setView(target.location, 15);
+    }
+    await refreshLocation({ center: !currentTarget() }).catch(() => {});
   } catch {
-    showToast("Não consegui abrir o armazenamento local deste aparelho.");
+    showToast(t("openStorageFailed"));
   }
 }
 

@@ -38,7 +38,7 @@ export async function saveState(value) {
   return new Promise((resolve, reject) => {
     transaction.oncomplete = () => resolve();
     transaction.onerror = () => reject(transaction.error);
-    transaction.onabort = () => reject(transaction.error ?? new Error("Não foi possível salvar o progresso."));
+    transaction.onabort = () => reject(transaction.error ?? new Error("Could not save progress."));
   });
 }
 
@@ -57,7 +57,7 @@ export async function completeVisit(visit, state) {
   return new Promise((resolve, reject) => {
     transaction.oncomplete = () => resolve();
     transaction.onerror = () => reject(transaction.error);
-    transaction.onabort = () => reject(transaction.error ?? new Error("Não foi possível salvar a chegada."));
+    transaction.onabort = () => reject(transaction.error ?? new Error("Could not save this arrival."));
   });
 }
 
@@ -68,6 +68,6 @@ export async function deleteVisit(id) {
   return new Promise((resolve, reject) => {
     transaction.oncomplete = () => resolve();
     transaction.onerror = () => reject(transaction.error);
-    transaction.onabort = () => reject(transaction.error ?? new Error("Não foi possível apagar o ponto."));
+    transaction.onabort = () => reject(transaction.error ?? new Error("Could not delete this saved place."));
   });
 }

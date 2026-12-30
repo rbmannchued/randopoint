@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" role="img" aria-labelledby="title">
+  <title id="title">Randopoint carved stone owl</title>
+  <circle cx="54" cy="54" r="49" fill="#252720" stroke="#aaa895" stroke-width="3"/>
+  <path d="M25 27 43 39 54 29 65 39 83 27 78 67 68 80 54 89 40 80 30 67Z" fill="#aaa895" stroke="#d1ceb9" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M28 31 38 55 47 46 54 56 61 46 70 55 80 31M37 68 46 75 54 68 62 75 71 68M54 56 48 69 54 76 60 69Z" fill="none" stroke="#59594f" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="43" cy="58" r="4.5" fill="#252720" stroke="#e2ddc7" stroke-width="1.5"/>
+  <circle cx="65" cy="58" r="4.5" fill="#252720" stroke="#e2ddc7" stroke-width="1.5"/>
+  <path d="m40 80-7 9m35-9 7 9" fill="none" stroke="#d1ceb9" stroke-width="2.5" stroke-linecap="round"/>
+</svg>

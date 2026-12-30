@@ -1,17 +1,23 @@
-# Ponto Aleatório
+# Randopoint
 
-Protótipo Android feito com Capacitor, Leaflet e OpenStreetMap. Pontuações, modo, destino ativo, comentários, fotos e histórico ficam no IndexedDB local do aparelho; não há backend nem conta.
+An Android prototype built with Capacitor, Leaflet, and OpenStreetMap. Scores, mode, active destinations, notes, photos, and visit history are stored in the device's local IndexedDB. There is no app backend or account.
 
-## Regras do protótipo
+## Game modes
 
-- **Hardcore:** mantém um destino ativo e não permite gerar outro até registrar a chegada. Trocar de modo não apaga o destino.
-- **Noob:** libera um destino novo por dia local. Ao gerar o destino do dia seguinte, um alvo anterior ainda pendente é contado como pulado.
-- **Pontuação por modo:** 100 pontos por chegada, até 100 pontos pelo comprimento da rota e 50 pontos por concluir sem pular. Cada chegada só pontua uma vez.
-- **Chegada:** exige GPS a até 100 m do alvo; comentário e foto são opcionais. A foto é redimensionada e guardada localmente. É possível apagar memórias sem apagar a pontuação.
+- **Hardcore:** one active destination at a time. Reach and log it before revealing another. Changing modes does not clear the active destination.
+- **Casual:** arriving unlocks another destination immediately. If a destination is left unfinished, the next one unlocks on the following local day.
+- **Separate scores:** 100 points for arrival, up to 100 for route distance, and 50 for completing without skipping.
+- **Arrival check-in:** the app shows the check-in action when the live location is close to the destination, then verifies a fresh GPS fix within 100 m. A note and photo are optional.
 
-O destino é escolhido em caminhos/ruas caminháveis do OpenStreetMap. O app baixa dados geográficos do Overpass usando o centro GPS arredondado a cerca de 100 m, constrói o grafo e calcula a menor distância de caminhada no próprio aparelho. Os dados de caminhos ficam em memória durante a sessão; não são enviados para um backend do app. O fornecedor do mapa e o Overpass recebem as requisições necessárias para servir mapa e dados da área aproximada.
+The location marker updates while the app is in the foreground. Android updates are throttled to at least one minute; the watcher stops while the app is in the background. A high-accuracy location fix is requested only for arrival verification or when the user taps the locate button.
 
-## Gerar o APK de teste
+## Maps and privacy
+
+Destinations are selected on mapped walkable streets or paths. The app downloads nearby OpenStreetMap data from Overpass, rounds the query center to about 100 m, and calculates a path through that graph on the device. It filters mapped water areas and bridges, but map data can be incomplete. Map tiles and nearby path queries use the internet; the app does not send photos, notes, scores, or visit history to a backend.
+
+The Google Maps button opens external walking directions. Its route may differ from the in-app route estimate. The walking-time figure is an estimate.
+
+## Build a debug APK
 
 ```sh
 npm install
@@ -21,12 +27,4 @@ cd android
 ./gradlew assembleDebug
 ```
 
-O arquivo é gerado em `android/app/build/outputs/apk/debug/app-debug.apk`.
-
-## Limitações do protótipo
-
-- A rota e o filtro de água dependem de dados OSM que podem estar incompletos; o app evita áreas mapeadas como água e descarta vias sobre pontes, mas não pode garantir que todo caminho esteja aberto ou seguro.
-- A distância é calculada na rede de caminhos baixada, mas a rota externa do Google Maps pode ser diferente. O tempo é uma estimativa de caminhada.
-- É necessária internet para o mapa e para carregar o grafo de caminhos. Sem esses dados, o app não gera um ponto em vez de voltar ao sorteio geométrico.
-- A data do modo Noob usa o relógio local do aparelho e pode ser alterada pelo usuário.
-- O servidor de tiles padrão do OpenStreetMap é para uso leve e de desenvolvimento; um app público precisa escolher um provedor de tiles apropriado ou hospedar seus próprios dados.
+The APK is created at `android/app/build/outputs/apk/debug/app-debug.apk`.

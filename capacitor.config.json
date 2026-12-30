@@ -1,6 +1,6 @@
 {
   "appId": "app.randonautica.prototipo",
-  "appName": "Ponto Aleatório",
+  "appName": "Randopoint",
   "webDir": "dist",
   "plugins": {
     "Geolocation": {
