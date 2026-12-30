@@ -27,6 +27,7 @@ const exploreActions = $("#explore-actions");
 const backToExploreButton = $("#back-to-explore-button");
 const visitsPage = $("#visits-page");
 const shareDialog = $("#share-dialog");
+const arrivalCelebration = $("#arrival-celebration");
 const sharePreviewImage = $("#share-preview-image");
 const sharePreviewLoading = $("#share-preview-loading");
 const shareFeedback = $("#share-feedback");
@@ -441,6 +442,41 @@ function closeShareDialog() {
   sharePreviousFocus = null;
 }
 
+function showArrivalCelebration(points) {
+  const score = $("#celebration-score");
+  const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  score.textContent = reducedMotion ? points.total.toLocaleString(locale) : "0";
+  $("#celebration-breakdown").textContent = t("arrivalCelebrateBreakdown", {
+    base: points.base.toLocaleString(locale),
+    distance: points.distanceBonus.toLocaleString(locale),
+    clean: points.cleanArrivalBonus.toLocaleString(locale),
+  });
+  arrivalCelebration.classList.remove("hidden");
+  document.body.classList.add("celebration-open");
+  requestAnimationFrame(() => arrivalCelebration.classList.add("visible"));
+  $("#continue-arrival-celebration").focus();
+
+  if (!reducedMotion) {
+    const start = performance.now();
+    const duration = 950;
+    const animateScore = (now) => {
+      if (arrivalCelebration.classList.contains("hidden")) return;
+      const progress = Math.min(1, (now - start) / duration);
+      const eased = 1 - (1 - progress) ** 3;
+      score.textContent = Math.round(points.total * eased).toLocaleString(locale);
+      if (progress < 1) requestAnimationFrame(animateScore);
+    };
+    requestAnimationFrame(animateScore);
+  }
+}
+
+function closeArrivalCelebration() {
+  arrivalCelebration.classList.add("hidden");
+  arrivalCelebration.classList.remove("visible");
+  document.body.classList.remove("celebration-open");
+  generateButton.focus();
+}
+
 function shareFilename(visit) {
   const day = new Date(visit.visitedAt).toISOString().slice(0, 10);
   return `randopoint-visit-${day}-${String(visit.id).slice(0, 8)}.png`;
@@ -770,12 +806,7 @@ async function saveArrival() {
     arrivalEditor.classList.add("hidden");
     await renderVisits();
     syncModeUI();
-    showToast(t("visitSaved", {
-      total: points.total.toLocaleString(locale),
-      base: points.base.toLocaleString(locale),
-      distance: points.distanceBonus.toLocaleString(locale),
-      clean: points.cleanArrivalBonus.toLocaleString(locale),
-    }));
+    showArrivalCelebration(points);
   } catch {
     showToast(t("saveFailed"));
   } finally {
@@ -798,11 +829,14 @@ $("#open-visits-button").addEventListener("click", showVisitsPage);
 $("#open-visits-button-panel").addEventListener("click", showVisitsPage);
 backToExploreButton.addEventListener("click", showExplorePage);
 $("#close-share-dialog").addEventListener("click", closeShareDialog);
+$("#continue-arrival-celebration").addEventListener("click", closeArrivalCelebration);
 shareDialog.addEventListener("click", (event) => {
   if (event.target === shareDialog) closeShareDialog();
 });
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && !shareDialog.classList.contains("hidden")) closeShareDialog();
+  if (event.key !== "Escape") return;
+  if (!arrivalCelebration.classList.contains("hidden")) closeArrivalCelebration();
+  else if (!shareDialog.classList.contains("hidden")) closeShareDialog();
 });
 shareLocationToggle.addEventListener("change", renderSharePreview);
 shareCommentToggle.addEventListener("change", renderSharePreview);

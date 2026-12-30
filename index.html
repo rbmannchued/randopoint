@@ -146,6 +146,29 @@
           <p class="share-privacy-note" data-i18n="sharePrivacyNote">The image is created on this device. Nothing is shared until you choose an app.</p>
         </section>
       </div>
+
+      <div class="arrival-celebration hidden" id="arrival-celebration" role="dialog" aria-modal="true" aria-labelledby="arrival-celebration-title" aria-describedby="arrival-celebration-copy" tabindex="-1">
+        <section class="celebration-card">
+          <div class="celebration-emblem" aria-hidden="true">
+            <span class="celebration-ring"></span>
+            <span class="celebration-check">✓</span>
+            <span class="celebration-spark spark-one">✦</span>
+            <span class="celebration-spark spark-two">✧</span>
+            <span class="celebration-spark spark-three">✦</span>
+            <span class="celebration-spark spark-four">✧</span>
+          </div>
+          <p class="celebration-eyebrow" data-i18n="destinationReached">DESTINATION REACHED</p>
+          <h2 id="arrival-celebration-title" tabindex="-1" data-i18n="arrivalCelebrateTitle">You made it.</h2>
+          <p class="celebration-copy" id="arrival-celebration-copy" data-i18n="arrivalCelebrateCopy">One more place added to your story.</p>
+          <div class="celebration-score">
+            <span id="celebration-score">0</span>
+            <small data-i18n="scoreSuffix">PTS</small>
+          </div>
+          <p class="celebration-points-label" data-i18n="pointsEarned">POINTS EARNED</p>
+          <p class="celebration-breakdown" id="celebration-breakdown"></p>
+          <button class="celebration-continue" id="continue-arrival-celebration" type="button" data-i18n="continueAfterArrival">CONTINUE</button>
+        </section>
+      </div>
     </main>
     <script type="module" src="/src/main.js"></script>
   </body>
