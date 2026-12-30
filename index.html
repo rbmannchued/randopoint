@@ -15,19 +15,25 @@
           <img class="owl-mark" src="/randopoint-owl.svg" data-i18n-alt="owlAlt" alt="Carved stone owl emblem" />
           <span class="brand-name">RANDO<span>POINT</span></span>
         </a>
-        <button class="icon-button" id="locate-button" data-i18n-aria-label="locateAria" data-i18n-title="locateTitle">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"></path><circle cx="12" cy="10" r="2.5"></circle></svg>
-        </button>
+        <div class="topbar-actions" id="explore-actions">
+          <button class="icon-button" id="open-visits-button" data-i18n-aria-label="openVisitsAria" data-i18n-title="openVisitsTitle">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5h14v15H5z"></path><path d="M8 8h8M8 12h8M8 16h5"></path></svg>
+          </button>
+          <button class="icon-button" id="locate-button" data-i18n-aria-label="locateAria" data-i18n-title="locateTitle">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"></path><circle cx="12" cy="10" r="2.5"></circle></svg>
+          </button>
+        </div>
+        <button class="icon-button hidden" id="back-to-explore-button" data-i18n-aria-label="backToExplore" data-i18n-title="backToExplore">←</button>
       </header>
 
-      <section class="map-wrap" data-i18n-aria-label="mapAria">
+      <section class="map-wrap" id="map-wrap" data-i18n-aria-label="mapAria">
         <div id="map"></div>
         <div class="map-vignette"></div>
         <div class="map-label"><span class="live-dot"></span><span id="location-status" data-i18n="locationFinding">FINDING YOUR LOCATION</span></div>
         <div id="toast" class="toast" role="status" aria-live="polite"></div>
       </section>
 
-      <section class="panel">
+      <section class="panel" id="explore-panel">
         <div class="panel-handle"></div>
         <div class="eyebrow"><span class="eyebrow-line"></span> <span data-i18n="eyebrow">FOLLOW THE UNEXPECTED</span></div>
         <h1><span data-i18n="headlineFirst">What waits</span><br /><em data-i18n="headlineSecond">out there?</em></h1>
@@ -61,8 +67,8 @@
           <label for="radius" data-i18n="distanceLimit">WALKING DISTANCE LIMIT</label>
             <output id="radius-value" for="radius">2 km</output>
           </div>
-          <input id="radius" type="range" min="500" max="5000" step="500" value="2000" />
-          <div class="range-labels"><span>500 m</span><span data-i18n="fiveKmPaths">5 km along mapped paths</span></div>
+          <input id="radius" type="range" min="500" max="10000" step="500" value="2000" />
+          <div class="range-labels"><span>500 m</span><span data-i18n="tenKmPaths">10 km along mapped paths</span></div>
         </div>
 
         <button class="generate-button" id="generate-button" type="button">
@@ -80,7 +86,9 @@
           </div>
           <button class="route-button" id="route-button" data-i18n-aria-label="directionsAria" data-i18n-title="directionsTitle">↗</button>
         </div>
-        <button class="arrived-button hidden" id="arrived-button" type="button" data-i18n="arrivedButton">I'M HERE — LOG THIS VISIT</button>
+        <div class="arrival-hint hidden" id="arrival-hint" role="status" aria-live="polite" data-i18n="tapDestination">
+          You’re here. Tap the glowing destination pin to check in.
+        </div>
 
         <section class="arrival-editor hidden" id="arrival-editor">
           <label for="visit-comment" data-i18n="noteLabel">NOTE (OPTIONAL)</label>
@@ -93,13 +101,51 @@
 
         <section class="visited-section">
           <div class="visited-heading"><span data-i18n="discoveries">YOUR DISCOVERIES</span><strong id="visited-count">0</strong></div>
-          <p id="visited-empty" data-i18n="discoveriesEmpty">Places you log will appear here and on the map.</p>
-          <div id="visited-list"></div>
+          <p data-i18n="visitsTeaser">Your saved places, notes, and photos.</p>
+          <button class="visits-open-button" id="open-visits-button-panel" type="button">
+            <span data-i18n="viewAllVisits">VIEW ALL VISITS</span><span aria-hidden="true">↗</span>
+          </button>
         </section>
 
         <p class="privacy-note"><span aria-hidden="true">⌖</span> <span data-i18n="privacy">Photos, notes, and scores stay on this device. Maps and path data use the internet.</span></p>
         <footer data-i18n="mapAttribution">MAP DATA © OPENSTREETMAP CONTRIBUTORS</footer>
       </section>
+
+      <section class="visits-page hidden" id="visits-page" aria-labelledby="visits-page-title">
+        <div class="visits-page-heading">
+          <div class="eyebrow"><span class="eyebrow-line"></span><span data-i18n="discoveries">YOUR DISCOVERIES</span></div>
+          <h1 id="visits-page-title" tabindex="-1" data-i18n="visitsPageTitle">Every place, remembered.</h1>
+          <p id="visits-page-count"></p>
+        </div>
+        <p id="visits-empty" data-i18n="visitsPageEmpty">Your logged places will appear here.</p>
+        <div id="visited-list" class="visits-grid"></div>
+      </section>
+
+      <div class="share-overlay hidden" id="share-dialog" role="dialog" aria-modal="true" aria-labelledby="share-dialog-title" tabindex="-1">
+        <section class="share-dialog-card">
+          <header class="share-dialog-header">
+            <div>
+              <span class="eyebrow" data-i18n="shareDialogEyebrow">MAKE IT A MEMORY</span>
+              <h2 id="share-dialog-title" data-i18n="shareDialogTitle">Share this visit</h2>
+            </div>
+            <button class="share-close-button" id="close-share-dialog" type="button" data-i18n-aria-label="closeDialog" aria-label="Close">×</button>
+          </header>
+          <div class="share-options">
+            <label><input id="share-location-toggle" type="checkbox" checked /><span data-i18n="includeMapAndCoordinates">Include map and coordinates</span></label>
+            <label><input id="share-comment-toggle" type="checkbox" checked /><span data-i18n="includeComment">Include comment</span></label>
+          </div>
+          <div class="share-preview-frame">
+            <img id="share-preview-image" data-i18n-alt="shareImagePreviewAlt" alt="Preview of the image for sharing" />
+            <div class="share-preview-loading" id="share-preview-loading" data-i18n="creatingShareImage">Creating your image…</div>
+          </div>
+          <div class="share-dialog-actions">
+            <button class="share-save-button" id="save-share-image" type="button" data-i18n="saveImage">SAVE IMAGE</button>
+            <button class="share-send-button" id="send-share-image" type="button" data-i18n="shareImage">SHARE IMAGE</button>
+          </div>
+          <p class="share-feedback hidden" id="share-feedback" role="status" aria-live="polite"></p>
+          <p class="share-privacy-note" data-i18n="sharePrivacyNote">The image is created on this device. Nothing is shared until you choose an app.</p>
+        </section>
+      </div>
     </main>
     <script type="module" src="/src/main.js"></script>
   </body>

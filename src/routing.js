@@ -33,7 +33,7 @@ function roundedCenter(point) {
 function overpassQuery(center, radius) {
   const lat = center.lat.toFixed(3);
   const lng = center.lng.toFixed(3);
-  return `[out:json][timeout:35];
+  return `[out:json][timeout:60];
 (
   way(around:${radius},${lat},${lng})["highway"~"^(footway|path|pedestrian|steps|living_street|residential|unclassified|service|track|cycleway|tertiary|secondary|primary)$"];
   way(around:${radius},${lat},${lng})["natural"~"^(water|wetland|coastline)$"];
@@ -51,7 +51,7 @@ async function fetchOverpass(query) {
   let lastError;
   for (const server of OVERPASS_SERVERS) {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 45000);
+    const timeout = setTimeout(() => controller.abort(), 70000);
     try {
       const response = await fetch(server, {
         method: "POST",
@@ -311,19 +311,53 @@ function reconstructRoute(targetId, startId, previous, graph, origin) {
   return route;
 }
 
-async function getGraph(origin) {
+async function getGraph(origin, maxDistanceMeters) {
   const center = roundedCenter(origin);
-  const cacheKey = `${center.lat.toFixed(3)},${center.lng.toFixed(3)}`;
+  const queryRadius = Math.ceil((maxDistanceMeters + 1500) / 500) * 500;
+  const cacheKey = `${center.lat.toFixed(3)},${center.lng.toFixed(3)}:${queryRadius}`;
   if (cachedGraph?.key === cacheKey) return cachedGraph.graph;
-  const data = await fetchOverpass(overpassQuery(center, 6500));
+  const data = await fetchOverpass(overpassQuery(center, queryRadius));
   const graph = buildGraph(data);
   if (graph.nodes.size < 2) throw new Error(t("noMappedPaths"));
   cachedGraph = { key: cacheKey, graph };
   return graph;
 }
 
+function nearbyOffPathPoint(candidate, graph, visited, maxDistanceMeters) {
+  const edges = graph.adjacency.get(candidate.id) ?? [];
+  if (!edges.length) return null;
+
+  for (let attempt = 0; attempt < Math.min(12, edges.length * 2); attempt += 1) {
+    const edge = edges[Math.floor(Math.random() * edges.length)];
+    const neighbor = graph.nodes.get(edge.id);
+    if (!neighbor) continue;
+
+    const latitudeScale = 111320;
+    const longitudeScale = Math.cos(radians(candidate.point.lat)) * 111320;
+    const east = (neighbor.lng - candidate.point.lng) * longitudeScale;
+    const north = (neighbor.lat - candidate.point.lat) * latitudeScale;
+    const segmentLength = Math.hypot(east, north);
+    if (segmentLength < 0.5 || longitudeScale < 1) continue;
+
+    const offsetMeters = 10 + Math.random() * 15;
+    const side = Math.random() < 0.5 ? -1 : 1;
+    const offsetEast = (-north / segmentLength) * offsetMeters * side;
+    const offsetNorth = (east / segmentLength) * offsetMeters * side;
+    const location = {
+      lat: candidate.point.lat + offsetNorth / latitudeScale,
+      lng: candidate.point.lng + offsetEast / longitudeScale,
+    };
+
+    if (candidate.routeMeters + offsetMeters > maxDistanceMeters) continue;
+    if (isOnWater(location, graph.water)) continue;
+    if (visited.some((visit) => distanceMeters(location, visit) < 80)) continue;
+    return { location, offsetMeters };
+  }
+  return null;
+}
+
 export async function findWalkableDestination(origin, maxDistanceMeters, visited = []) {
-  const graph = await getGraph(origin);
+  const graph = await getGraph(origin, maxDistanceMeters);
   const snappedStart = nearestNode(origin, graph);
   if (!snappedStart || snappedStart.meters > 250) {
     throw new Error(t("noNearbyWalkablePath"));
@@ -347,10 +381,25 @@ export async function findWalkableDestination(origin, maxDistanceMeters, visited
     throw new Error(t("noNewWalkablePoint"));
   }
 
-  const chosen = candidates[Math.floor(Math.random() * candidates.length)];
+  let chosen;
+  let offPath = null;
+  if (Math.random() < 0.25) {
+    for (let attempt = 0; attempt < Math.min(32, candidates.length); attempt += 1) {
+      const candidate = candidates[Math.floor(Math.random() * candidates.length)];
+      const offset = nearbyOffPathPoint(candidate, graph, visited, maxDistanceMeters);
+      if (offset) {
+        chosen = candidate;
+        offPath = offset;
+        break;
+      }
+    }
+  }
+  chosen ??= candidates[Math.floor(Math.random() * candidates.length)];
+  const route = reconstructRoute(chosen.id, snappedStart.node.id, previous, graph, origin);
+  if (offPath) route.push(offPath.location);
   return {
-    location: { lat: chosen.point.lat, lng: chosen.point.lng },
-    routeMeters: chosen.routeMeters,
-    route: reconstructRoute(chosen.id, snappedStart.node.id, previous, graph, origin),
+    location: offPath?.location ?? { lat: chosen.point.lat, lng: chosen.point.lng },
+    routeMeters: chosen.routeMeters + (offPath?.offsetMeters ?? 0),
+    route,
   };
 }

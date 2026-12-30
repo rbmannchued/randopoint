@@ -2,12 +2,19 @@ import L from "leaflet";
 import { Geolocation } from "@capacitor/geolocation";
 import { Browser } from "@capacitor/browser";
 import { Capacitor } from "@capacitor/core";
+import { Directory, Filesystem } from "@capacitor/filesystem";
+import { Share } from "@capacitor/share";
 import { completeVisit, deleteVisit, getVisits, loadState, saveState } from "./storage.js";
 import { distanceMeters, findWalkableDestination } from "./routing.js";
 import { applyTranslations, locale, t } from "./i18n.js";
+import { createVisitShareImage } from "./share-card.js";
 import "./style.css";
 
 applyTranslations();
+
+const ARRIVAL_RADIUS_METERS = 50;
+const ARRIVAL_ACCURACY_METERS = 50;
+const ARRIVAL_HYSTERESIS_METERS = 20;
 
 const $ = (selector) => document.querySelector(selector);
 const radiusInput = $("#radius");
@@ -16,10 +23,21 @@ const generateButton = $("#generate-button");
 const locateButton = $("#locate-button");
 const locationStatus = $("#location-status");
 const toast = $("#toast");
+const exploreActions = $("#explore-actions");
+const backToExploreButton = $("#back-to-explore-button");
+const visitsPage = $("#visits-page");
+const shareDialog = $("#share-dialog");
+const sharePreviewImage = $("#share-preview-image");
+const sharePreviewLoading = $("#share-preview-loading");
+const shareFeedback = $("#share-feedback");
+const shareLocationToggle = $("#share-location-toggle");
+const shareCommentToggle = $("#share-comment-toggle");
+const saveShareImageButton = $("#save-share-image");
+const sendShareImageButton = $("#send-share-image");
 const destinationCard = $("#destination-card");
 const modeDescription = $("#mode-description");
 const generateLabel = $("#generate-label");
-const arrivedButton = $("#arrived-button");
+const arrivalHint = $("#arrival-hint");
 const arrivalEditor = $("#arrival-editor");
 const photoInput = $("#visit-photo");
 const photoPreview = $("#photo-preview");
@@ -50,6 +68,13 @@ let startingLocationWatch = false;
 let locationAccuracy = Infinity;
 let renderedTargetId = null;
 let arrivalIsNear = false;
+let arrivalCheckPending = false;
+let activeShareVisit = null;
+let shareImageBlob = null;
+let sharePreviewUrl = null;
+let shareRenderToken = 0;
+let shareActionPending = false;
+let sharePreviousFocus = null;
 const visitMarkers = new Map();
 
 const map = L.map("map", {
@@ -156,7 +181,17 @@ function syncTargetOnMap() {
     updateArrivalVisibility();
     return;
   }
-  targetMarker = L.marker(target.location, { icon: targetIcon, zIndexOffset: 600 }).addTo(map);
+  targetMarker = L.marker(target.location, {
+    icon: targetIcon,
+    zIndexOffset: 600,
+    title: t("destinationPinTitle"),
+    alt: t("destinationPinAria"),
+    keyboard: true,
+  }).addTo(map);
+  targetMarker.on("click", () => {
+    if (arrivalIsNear) beginArrival();
+    else showToast(t("getCloserFirst"));
+  });
   if (target.route?.length > 1) {
     directionLine = L.polyline(target.route, {
       color: "#c6ed66",
@@ -174,13 +209,18 @@ function updateArrivalVisibility() {
   const target = currentTarget();
   if (!target || !userLocation) {
     arrivalIsNear = false;
-    arrivedButton.classList.add("hidden");
+    arrivalHint.classList.add("hidden");
+    userMarker?.getElement()?.querySelector(".user-marker")?.classList.remove("nearby");
+    targetMarker?.getElement()?.querySelector(".target-marker")?.classList.remove("nearby");
     return;
   }
   const distance = distanceMeters(userLocation, target.location);
-  if (locationAccuracy <= 100 && distance <= 100) arrivalIsNear = true;
-  else if (distance > 140 || locationAccuracy > 150) arrivalIsNear = false;
-  arrivedButton.classList.toggle("hidden", !arrivalIsNear);
+  if (locationAccuracy <= ARRIVAL_ACCURACY_METERS && distance <= ARRIVAL_RADIUS_METERS) arrivalIsNear = true;
+  else if (distance > ARRIVAL_RADIUS_METERS + ARRIVAL_HYSTERESIS_METERS ||
+      locationAccuracy > ARRIVAL_ACCURACY_METERS + ARRIVAL_HYSTERESIS_METERS) arrivalIsNear = false;
+  arrivalHint.classList.toggle("hidden", !arrivalIsNear || !arrivalEditor.classList.contains("hidden"));
+  userMarker?.getElement()?.querySelector(".user-marker")?.classList.toggle("nearby", arrivalIsNear);
+  targetMarker?.getElement()?.querySelector(".target-marker")?.classList.toggle("nearby", arrivalIsNear);
 }
 
 function syncModeUI() {
@@ -231,7 +271,11 @@ async function renderVisits() {
   }
   visits = await getVisits();
   $("#visited-count").textContent = String(visits.length);
-  $("#visited-empty").classList.toggle("hidden", visits.length > 0);
+  $("#visits-page-count").textContent = t(
+    visits.length === 1 ? "visitsCountOne" : "visitsCountMany",
+    { count: visits.length.toLocaleString(locale) },
+  );
+  $("#visits-empty").classList.toggle("hidden", visits.length > 0);
   const list = $("#visited-list");
   list.replaceChildren();
 
@@ -244,20 +288,22 @@ async function renderVisits() {
 
     const item = document.createElement("article");
     item.className = "visited-item";
-    const summary = document.createElement("button");
+    const cardHeader = document.createElement("div");
+    cardHeader.className = "visited-card-header";
+    const summary = document.createElement("div");
     summary.className = "visited-summary";
-    summary.type = "button";
     const title = document.createElement("strong");
-      title.textContent = new Date(visit.visitedAt).toLocaleDateString(locale);
-      const details = document.createElement("span");
-      details.textContent = `${modeName(visit.mode)} · ${t("pointsDistance", { score: visit.scoreEarned.toLocaleString(locale), distance: formatRouteDistance(visit.routeMeters) })}`;
+    title.textContent = new Date(visit.visitedAt).toLocaleDateString(locale);
+    const details = document.createElement("span");
+    details.textContent = `${modeName(visit.mode)} · ${t("pointsDistance", { score: visit.scoreEarned.toLocaleString(locale), distance: formatRouteDistance(visit.routeMeters) })}`;
     summary.append(title, details);
-    summary.addEventListener("click", () => {
-      map.setView(visit.location, 17, { animate: true });
-      marker.openPopup();
-      document.querySelector(".map-wrap").scrollIntoView({ behavior: "smooth", block: "start" });
-    });
-    item.append(summary);
+    const shareButton = document.createElement("button");
+    shareButton.className = "visit-share-button";
+    shareButton.type = "button";
+    shareButton.textContent = t("shareVisit");
+    shareButton.addEventListener("click", () => openShareDialog(visit));
+    cardHeader.append(summary, shareButton);
+    item.append(cardHeader);
     if (visit.comment) {
       const note = document.createElement("p");
       note.textContent = visit.comment;
@@ -270,10 +316,20 @@ async function renderVisits() {
       image.className = "visited-thumbnail";
       item.append(image);
     }
+    const metadata = document.createElement("p");
+    metadata.className = "visit-coordinates";
+    metadata.textContent = `${visit.location.lat.toFixed(5)}, ${visit.location.lng.toFixed(5)}`;
+    item.append(metadata);
+    const mapButton = document.createElement("button");
+    mapButton.className = "visit-map-button";
+    mapButton.type = "button";
+    mapButton.textContent = t("viewVisitOnMap");
+    mapButton.addEventListener("click", () => showVisitOnMap(visit, marker));
+    item.append(mapButton);
     const remove = document.createElement("button");
     remove.className = "delete-visit";
     remove.type = "button";
-      remove.textContent = t("deleteMemory");
+    remove.textContent = t("deleteMemory");
     remove.addEventListener("click", async () => {
       await deleteVisit(visit.id);
       await renderVisits();
@@ -282,6 +338,209 @@ async function renderVisits() {
     item.append(remove);
     list.append(item);
   });
+}
+
+function showVisitsPage() {
+  $("#map-wrap").classList.add("hidden");
+  $("#explore-panel").classList.add("hidden");
+  visitsPage.classList.remove("hidden");
+  exploreActions.classList.add("hidden");
+  backToExploreButton.classList.remove("hidden");
+  window.scrollTo(0, 0);
+  $("#visits-page-title").focus();
+}
+
+function showExplorePage() {
+  visitsPage.classList.add("hidden");
+  $("#map-wrap").classList.remove("hidden");
+  $("#explore-panel").classList.remove("hidden");
+  exploreActions.classList.remove("hidden");
+  backToExploreButton.classList.add("hidden");
+  requestAnimationFrame(() => map.invalidateSize());
+}
+
+function showVisitOnMap(visit, marker) {
+  showExplorePage();
+  requestAnimationFrame(() => {
+    map.invalidateSize();
+    map.setView(visit.location, 17, { animate: true });
+    marker.openPopup();
+    $("#map-wrap").scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+}
+
+function setShareActionsDisabled(disabled) {
+  saveShareImageButton.disabled = disabled;
+  sendShareImageButton.disabled = disabled;
+}
+
+async function renderSharePreview() {
+  if (!activeShareVisit) return;
+  const renderToken = ++shareRenderToken;
+  shareFeedback.classList.add("hidden");
+  shareFeedback.textContent = "";
+  if (sharePreviewUrl) URL.revokeObjectURL(sharePreviewUrl);
+  sharePreviewUrl = null;
+  shareImageBlob = null;
+  sharePreviewImage.removeAttribute("src");
+  sharePreviewLoading.textContent = t("creatingShareImage");
+  sharePreviewLoading.classList.remove("hidden");
+  sharePreviewImage.classList.add("hidden");
+  setShareActionsDisabled(true);
+  let renderFailed = false;
+  try {
+    const image = await createVisitShareImage(activeShareVisit, {
+      includeLocation: shareLocationToggle.checked,
+      includeComment: shareCommentToggle.checked,
+      t,
+      locale,
+    });
+    if (renderToken !== shareRenderToken) return;
+    if (sharePreviewUrl) URL.revokeObjectURL(sharePreviewUrl);
+    shareImageBlob = image;
+    sharePreviewUrl = URL.createObjectURL(image);
+    sharePreviewImage.src = sharePreviewUrl;
+    sharePreviewImage.classList.remove("hidden");
+  } catch {
+    if (renderToken === shareRenderToken) {
+      renderFailed = true;
+      sharePreviewLoading.textContent = t("shareImageFailed");
+      sharePreviewLoading.classList.remove("hidden");
+    }
+  } finally {
+    if (renderToken === shareRenderToken) {
+      if (!renderFailed) sharePreviewLoading.classList.add("hidden");
+      setShareActionsDisabled(!shareImageBlob);
+    }
+  }
+}
+
+function openShareDialog(visit) {
+  sharePreviousFocus = document.activeElement;
+  activeShareVisit = visit;
+  shareImageBlob = null;
+  shareDialog.classList.remove("hidden");
+  document.body.classList.add("share-open");
+  renderSharePreview();
+  $("#close-share-dialog").focus();
+}
+
+function closeShareDialog() {
+  shareRenderToken += 1;
+  shareDialog.classList.add("hidden");
+  document.body.classList.remove("share-open");
+  if (sharePreviewUrl) URL.revokeObjectURL(sharePreviewUrl);
+  sharePreviewUrl = null;
+  sharePreviewImage.removeAttribute("src");
+  sharePreviewImage.classList.add("hidden");
+  shareImageBlob = null;
+  activeShareVisit = null;
+  shareFeedback.classList.add("hidden");
+  setShareActionsDisabled(false);
+  if (sharePreviousFocus?.isConnected) sharePreviousFocus.focus();
+  sharePreviousFocus = null;
+}
+
+function shareFilename(visit) {
+  const day = new Date(visit.visitedAt).toISOString().slice(0, 10);
+  return `randopoint-visit-${day}-${String(visit.id).slice(0, 8)}.png`;
+}
+
+function blobToBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(",")[1]);
+    reader.onerror = () => reject(reader.error ?? new Error("Could not read image."));
+    reader.readAsDataURL(blob);
+  });
+}
+
+function downloadImage(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+async function writeShareCacheFile(visit, filename) {
+  return Filesystem.writeFile({
+    path: `share-${visit.id}-${filename}`,
+    data: await blobToBase64(shareImageBlob),
+    directory: Directory.Cache,
+    recursive: true,
+  });
+}
+
+async function openNativeShareSheet(visit, filename) {
+  const file = await writeShareCacheFile(visit, filename);
+  await Share.share({
+    title: t("shareDialogTitleNative"),
+    text: t("shareImageText"),
+    files: [file.uri],
+    dialogTitle: t("shareDialogTitleNative"),
+  });
+}
+
+async function saveShareImage() {
+  if (!shareImageBlob || !activeShareVisit || shareActionPending) return;
+  shareActionPending = true;
+  setShareActionsDisabled(true);
+  try {
+    const filename = shareFilename(activeShareVisit);
+    if (Capacitor.isNativePlatform()) {
+      try {
+        await Filesystem.writeFile({
+          path: `Randopoint/${filename}`,
+          data: await blobToBase64(shareImageBlob),
+          directory: Directory.Documents,
+          recursive: true,
+        });
+        shareFeedback.textContent = t("shareImageSaved");
+      } catch {
+        await openNativeShareSheet(activeShareVisit, filename);
+        shareFeedback.textContent = t("shareFallbackPrompt");
+      }
+    } else {
+      downloadImage(shareImageBlob, filename);
+      shareFeedback.textContent = t("shareImageDownloaded");
+    }
+    shareFeedback.classList.remove("hidden");
+  } catch {
+    shareFeedback.textContent = t("shareImageFailed");
+    shareFeedback.classList.remove("hidden");
+  } finally {
+    shareActionPending = false;
+    setShareActionsDisabled(false);
+  }
+}
+
+async function sendShareImage() {
+  if (!shareImageBlob || !activeShareVisit || shareActionPending) return;
+  shareActionPending = true;
+  setShareActionsDisabled(true);
+  try {
+    const filename = shareFilename(activeShareVisit);
+    if (Capacitor.isNativePlatform()) {
+      await openNativeShareSheet(activeShareVisit, filename);
+    } else {
+      const file = new File([shareImageBlob], filename, { type: "image/png" });
+      if (navigator.canShare?.({ files: [file] })) {
+        await navigator.share({ title: t("shareDialogTitleNative"), files: [file] });
+      } else {
+        downloadImage(shareImageBlob, filename);
+      }
+    }
+  } catch {
+    shareFeedback.textContent = t("shareImageFailed");
+    shareFeedback.classList.remove("hidden");
+  } finally {
+    shareActionPending = false;
+    setShareActionsDisabled(false);
+  }
 }
 
 function clearPhotoPreview() {
@@ -452,22 +711,31 @@ async function generateTarget() {
 
 async function beginArrival() {
   const target = currentTarget();
-  if (!target) return;
-  arrivedButton.disabled = true;
+  if (!target || arrivalCheckPending) return;
+  if (!arrivalEditor.classList.contains("hidden")) {
+    arrivalEditor.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    return;
+  }
+  arrivalCheckPending = true;
   try {
     const position = await getPosition({ highAccuracy: true });
     applyPosition(position);
     const gap = distanceMeters(userLocation, target.location);
-    if (gap > 100) {
+    if (locationAccuracy > ARRIVAL_ACCURACY_METERS) {
+      showToast(t("gpsNeedsPrecision"));
+      return;
+    }
+    if (gap > ARRIVAL_RADIUS_METERS) {
       showToast(t("tooFarToLog", { distance: Math.round(gap) }));
       return;
     }
     arrivalEditor.classList.remove("hidden");
+    arrivalHint.classList.add("hidden");
     arrivalEditor.scrollIntoView({ behavior: "smooth", block: "nearest" });
   } catch {
     showToast(t("verifyLocation"));
   } finally {
-    arrivedButton.disabled = false;
+    arrivalCheckPending = false;
   }
 }
 
@@ -524,9 +792,22 @@ radiusInput.addEventListener("input", () => {
 });
 
 generateButton.addEventListener("click", generateTarget);
-arrivedButton.addEventListener("click", beginArrival);
 $("#save-visit-button").addEventListener("click", saveArrival);
 locateButton.addEventListener("click", () => refreshLocation({ center: true, highAccuracy: true }).catch(() => {}));
+$("#open-visits-button").addEventListener("click", showVisitsPage);
+$("#open-visits-button-panel").addEventListener("click", showVisitsPage);
+backToExploreButton.addEventListener("click", showExplorePage);
+$("#close-share-dialog").addEventListener("click", closeShareDialog);
+shareDialog.addEventListener("click", (event) => {
+  if (event.target === shareDialog) closeShareDialog();
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !shareDialog.classList.contains("hidden")) closeShareDialog();
+});
+shareLocationToggle.addEventListener("change", renderSharePreview);
+shareCommentToggle.addEventListener("change", renderSharePreview);
+saveShareImageButton.addEventListener("click", saveShareImage);
+sendShareImageButton.addEventListener("click", sendShareImage);
 
 $("#route-button").addEventListener("click", () => {
   const target = currentTarget();
