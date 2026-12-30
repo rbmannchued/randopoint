@@ -1,0 +1,10 @@
+{
+  "appId": "app.randonautica.prototipo",
+  "appName": "Ponto Aleatório",
+  "webDir": "dist",
+  "plugins": {
+    "Geolocation": {
+      "permissions": ["location"]
+    }
+  }
+}

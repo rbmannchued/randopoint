@@ -1,0 +1,354 @@
+const OVERPASS_SERVERS = [
+  "https://overpass-api.de/api/interpreter",
+  "https://overpass.kumi.systems/api/interpreter",
+];
+
+const EARTH_RADIUS_METERS = 6371000;
+let cachedGraph = null;
+
+function radians(value) {
+  return value * Math.PI / 180;
+}
+
+export function distanceMeters(a, b) {
+  const lat1 = radians(a.lat);
+  const lat2 = radians(b.lat);
+  const dLat = lat2 - lat1;
+  const dLng = radians(b.lng - a.lng);
+  const haversine = Math.sin(dLat / 2) ** 2 +
+    Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
+  return EARTH_RADIUS_METERS * 2 * Math.atan2(Math.sqrt(haversine), Math.sqrt(1 - haversine));
+}
+
+function roundedCenter(point) {
+  // A consulta pública usa o centro arredondado, não a coordenada exata do GPS.
+  return {
+    lat: Math.round(point.lat * 1000) / 1000,
+    lng: Math.round(point.lng * 1000) / 1000,
+  };
+}
+
+function overpassQuery(center, radius) {
+  const lat = center.lat.toFixed(3);
+  const lng = center.lng.toFixed(3);
+  return `[out:json][timeout:35];
+(
+  way(around:${radius},${lat},${lng})["highway"~"^(footway|path|pedestrian|steps|living_street|residential|unclassified|service|track|cycleway|tertiary|secondary|primary)$"];
+  way(around:${radius},${lat},${lng})["natural"~"^(water|wetland|coastline)$"];
+  way(around:${radius},${lat},${lng})["waterway"~"^(riverbank|river|stream|canal|drain)$"];
+  way(around:${radius},${lat},${lng})["landuse"="reservoir"];
+  way(around:${radius},${lat},${lng})["water"~"^(lake|reservoir|pond)$"];
+  relation(around:${radius},${lat},${lng})["natural"~"^(water|wetland)$"];
+  relation(around:${radius},${lat},${lng})["waterway"="riverbank"];
+  relation(around:${radius},${lat},${lng})["water"~"^(lake|reservoir|pond)$"];
+);
+out geom;`;
+}
+
+async function fetchOverpass(query) {
+  let lastError;
+  for (const server of OVERPASS_SERVERS) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 45000);
+    try {
+      const response = await fetch(server, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
+        body: `data=${encodeURIComponent(query)}`,
+        signal: controller.signal,
+      });
+      if (!response.ok) throw new Error(`Overpass respondeu ${response.status}.`);
+      const data = await response.json();
+      if (!Array.isArray(data.elements)) throw new Error("Resposta do mapa incompleta.");
+      return data.elements;
+    } catch (error) {
+      lastError = error;
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+  if (lastError?.name === "AbortError") {
+    throw new Error("A busca de caminhos demorou demais. Tente novamente com internet.");
+  }
+  throw new Error("Não consegui carregar caminhos do OpenStreetMap agora. Tente novamente.");
+}
+
+function normalizeAccess(value) {
+  return String(value ?? "").toLowerCase();
+}
+
+function isWalkableWay(way) {
+  const tags = way.tags ?? {};
+  const highway = normalizeAccess(tags.highway);
+  const access = normalizeAccess(tags.access);
+  const foot = normalizeAccess(tags.foot);
+  const bridge = normalizeAccess(tags.bridge);
+  const service = normalizeAccess(tags.service);
+  const sidewalk = normalizeAccess(tags.sidewalk);
+
+  if (!Array.isArray(way.geometry) || way.geometry.length < 2) return false;
+  if (["no", "private"].includes(access) || ["no", "private"].includes(foot)) return false;
+  if (bridge && !["no", "false"].includes(bridge)) return false;
+  if (["motorway", "motorway_link", "trunk", "trunk_link", "raceway", "construction", "proposed", "abandoned", "platform"].includes(highway)) return false;
+  if (["primary", "secondary", "tertiary"].includes(highway) && foot !== "yes" && !["yes", "both", "left", "right"].includes(sidewalk)) return false;
+  if (highway === "service" && !["yes", "designated", "permissive", "public"].includes(foot) &&
+      !["yes", "designated", "permissive", "public"].includes(access)) return false;
+  if (highway === "track" && !["yes", "designated", "permissive", "public"].includes(foot) &&
+      !["yes", "designated", "permissive", "public"].includes(access)) return false;
+  return true;
+}
+
+function pointKey(point) {
+  return `${Number(point.lat).toFixed(6)},${Number(point.lon ?? point.lng).toFixed(6)}`;
+}
+
+function haversineCoordinates(a, b) {
+  return distanceMeters({ lat: a.lat, lng: a.lon }, { lat: b.lat, lng: b.lon });
+}
+
+function isWaterWay(element) {
+  const tags = element.tags ?? {};
+  return Boolean(
+    tags.natural === "water" ||
+    tags.natural === "wetland" ||
+    tags.natural === "coastline" ||
+    tags.waterway === "riverbank" ||
+    tags.landuse === "reservoir" ||
+    ["lake", "reservoir", "pond"].includes(tags.water),
+  );
+}
+
+function pointInRing(point, ring) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const a = ring[i];
+    const b = ring[j];
+    const crosses = (a.lat > point.lat) !== (b.lat > point.lat) &&
+      point.lng < ((b.lon - a.lon) * (point.lat - a.lat)) / ((b.lat - a.lat) || Number.EPSILON) + a.lon;
+    if (crosses) inside = !inside;
+  }
+  return inside;
+}
+
+function pointSegmentDistanceMeters(point, a, b) {
+  const latitudeScale = 111132;
+  const longitudeScale = Math.cos(radians(point.lat)) * 111320;
+  const px = point.lng * longitudeScale;
+  const py = point.lat * latitudeScale;
+  const ax = a.lon * longitudeScale;
+  const ay = a.lat * latitudeScale;
+  const bx = b.lon * longitudeScale;
+  const by = b.lat * latitudeScale;
+  const dx = bx - ax;
+  const dy = by - ay;
+  const lengthSquared = dx * dx + dy * dy;
+  const t = lengthSquared === 0 ? 0 : Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lengthSquared));
+  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+}
+
+function collectWater(elements) {
+  const rings = [];
+  const lines = [];
+  const addGeometry = (geometry) => {
+    if (!Array.isArray(geometry) || geometry.length < 2) return;
+    const closed = geometry.length > 3 &&
+      haversineCoordinates(geometry[0], geometry.at(-1)) < 3;
+    if (closed) rings.push(geometry);
+    for (let index = 1; index < geometry.length; index += 1) {
+      lines.push([geometry[index - 1], geometry[index]]);
+    }
+  };
+
+  for (const element of elements) {
+    if (!isWaterWay(element)) continue;
+    if (Array.isArray(element.geometry)) addGeometry(element.geometry);
+    for (const member of element.members ?? []) {
+      if (member.role === "outer" && Array.isArray(member.geometry)) addGeometry(member.geometry);
+    }
+  }
+  return { rings, lines };
+}
+
+function isOnWater(point, water) {
+  for (const ring of water.rings) {
+    if (pointInRing(point, ring)) return true;
+  }
+  // rios mapeados como linha ganham uma margem conservadora de 25 m.
+  for (const [a, b] of water.lines) {
+    const minLat = Math.min(a.lat, b.lat) - 0.00035;
+    const maxLat = Math.max(a.lat, b.lat) + 0.00035;
+    const minLng = Math.min(a.lon, b.lon) - 0.0004;
+    const maxLng = Math.max(a.lon, b.lon) + 0.0004;
+    if (point.lat < minLat || point.lat > maxLat || point.lng < minLng || point.lng > maxLng) continue;
+    if (pointSegmentDistanceMeters(point, a, b) < 25) return true;
+  }
+  return false;
+}
+
+function buildGraph(elements) {
+  const nodes = new Map();
+  const adjacency = new Map();
+  const targetNodes = new Set();
+  const targetWays = new Set(["footway", "path", "pedestrian", "steps", "living_street", "residential", "unclassified", "cycleway"]);
+
+  const addNode = (point) => {
+    const id = pointKey(point);
+    if (!nodes.has(id)) {
+      nodes.set(id, { id, lat: Number(point.lat), lng: Number(point.lon ?? point.lng) });
+      adjacency.set(id, []);
+    }
+    return id;
+  };
+
+  for (const way of elements) {
+    if (way.type !== "way" || !isWalkableWay(way)) continue;
+    const highway = normalizeAccess(way.tags?.highway);
+    const canBeTarget = targetWays.has(highway) ||
+      (["tertiary", "secondary", "primary"].includes(highway) &&
+       (normalizeAccess(way.tags?.foot) === "yes" || Boolean(way.tags?.sidewalk)));
+    const points = way.geometry;
+    for (let index = 1; index < points.length; index += 1) {
+      const a = points[index - 1];
+      const b = points[index];
+      if (!Number.isFinite(a.lat) || !Number.isFinite(a.lon) || !Number.isFinite(b.lat) || !Number.isFinite(b.lon)) continue;
+      const aId = addNode(a);
+      const bId = addNode(b);
+      const meters = haversineCoordinates(a, b);
+      if (meters < 0.5 || meters > 500) continue;
+      adjacency.get(aId).push({ id: bId, meters });
+      adjacency.get(bId).push({ id: aId, meters });
+      if (canBeTarget) {
+        targetNodes.add(aId);
+        targetNodes.add(bId);
+      }
+    }
+  }
+
+  return { nodes, adjacency, targetNodes, water: collectWater(elements) };
+}
+
+class MinHeap {
+  constructor() { this.items = []; }
+  push(item) {
+    this.items.push(item);
+    let index = this.items.length - 1;
+    while (index > 0) {
+      const parent = Math.floor((index - 1) / 2);
+      if (this.items[parent].distance <= item.distance) break;
+      this.items[index] = this.items[parent];
+      index = parent;
+    }
+    this.items[index] = item;
+  }
+  pop() {
+    if (!this.items.length) return null;
+    const root = this.items[0];
+    const last = this.items.pop();
+    if (this.items.length && last) {
+      let index = 0;
+      while (true) {
+        const left = index * 2 + 1;
+        const right = left + 1;
+        if (left >= this.items.length) break;
+        const smaller = right < this.items.length && this.items[right].distance < this.items[left].distance ? right : left;
+        if (this.items[smaller].distance >= last.distance) break;
+        this.items[index] = this.items[smaller];
+        index = smaller;
+      }
+      this.items[index] = last;
+    }
+    return root;
+  }
+}
+
+function nearestNode(point, graph) {
+  let nearest = null;
+  let minimumDistance = Infinity;
+  for (const node of graph.nodes.values()) {
+    const meters = distanceMeters(point, node);
+    if (meters < minimumDistance) {
+      minimumDistance = meters;
+      nearest = node;
+    }
+  }
+  return nearest ? { node: nearest, meters: minimumDistance } : null;
+}
+
+function shortestPaths(startId, graph, limit) {
+  const distances = new Map([[startId, 0]]);
+  const previous = new Map();
+  const heap = new MinHeap();
+  heap.push({ id: startId, distance: 0 });
+  while (heap.items.length) {
+    const current = heap.pop();
+    if (!current || current.distance !== distances.get(current.id)) continue;
+    if (current.distance > limit) break;
+    for (const edge of graph.adjacency.get(current.id) ?? []) {
+      const nextDistance = current.distance + edge.meters;
+      if (nextDistance > limit || nextDistance >= (distances.get(edge.id) ?? Infinity)) continue;
+      distances.set(edge.id, nextDistance);
+      previous.set(edge.id, current.id);
+      heap.push({ id: edge.id, distance: nextDistance });
+    }
+  }
+  return { distances, previous };
+}
+
+function reconstructRoute(targetId, startId, previous, graph, origin) {
+  const route = [];
+  let current = targetId;
+  while (current && current !== startId) {
+    const node = graph.nodes.get(current);
+    if (!node) break;
+    route.push({ lat: node.lat, lng: node.lng });
+    current = previous.get(current);
+  }
+  route.push(graph.nodes.get(startId));
+  route.reverse();
+  route[0] = origin;
+  return route;
+}
+
+async function getGraph(origin) {
+  const center = roundedCenter(origin);
+  const cacheKey = `${center.lat.toFixed(3)},${center.lng.toFixed(3)}`;
+  if (cachedGraph?.key === cacheKey) return cachedGraph.graph;
+  const data = await fetchOverpass(overpassQuery(center, 6500));
+  const graph = buildGraph(data);
+  if (graph.nodes.size < 2) throw new Error("Não encontrei caminhos públicos mapeados nesta área.");
+  cachedGraph = { key: cacheKey, graph };
+  return graph;
+}
+
+export async function findWalkableDestination(origin, maxDistanceMeters, visited = []) {
+  const graph = await getGraph(origin);
+  const snappedStart = nearestNode(origin, graph);
+  if (!snappedStart || snappedStart.meters > 250) {
+    throw new Error("Não encontrei um caminho caminhável suficientemente perto da sua posição.");
+  }
+
+  const availableNetworkDistance = Math.max(0, maxDistanceMeters - snappedStart.meters);
+  const { distances, previous } = shortestPaths(snappedStart.node.id, graph, availableNetworkDistance);
+  const candidates = [];
+  for (const id of graph.targetNodes) {
+    const networkMeters = distances.get(id);
+    if (!Number.isFinite(networkMeters)) continue;
+    const routeMeters = networkMeters + snappedStart.meters;
+    if (routeMeters < 350 || routeMeters > maxDistanceMeters) continue;
+    const point = graph.nodes.get(id);
+    if (!point || isOnWater({ lat: point.lat, lng: point.lng }, graph.water)) continue;
+    if (visited.some((visit) => distanceMeters(point, visit) < 80)) continue;
+    candidates.push({ id, point, routeMeters });
+  }
+
+  if (!candidates.length) {
+    throw new Error("Não achei um ponto novo e caminhável nesse raio. Aumente a distância e tente novamente.");
+  }
+
+  const chosen = candidates[Math.floor(Math.random() * candidates.length)];
+  return {
+    location: { lat: chosen.point.lat, lng: chosen.point.lng },
+    routeMeters: chosen.routeMeters,
+    route: reconstructRoute(chosen.id, snappedStart.node.id, previous, graph, origin),
+  };
+}
