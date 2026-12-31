@@ -1,0 +1,1 @@
+Initial release: explore nearby walking destinations, record visits, and create shareable visit cards.

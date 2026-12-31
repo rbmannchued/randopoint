@@ -1,28 +1,31 @@
 # Randopoint
 
-An Android prototype built with Capacitor, Leaflet, and OpenStreetMap. Scores, mode, active destinations, notes, photos, and visit history are stored in the device's local IndexedDB. There is no app backend or account.
+Randopoint is an Android walking-exploration app built with Capacitor, Leaflet, and OpenStreetMap. It picks destinations along mapped paths and lets you record the places you visit.
 
-## Game modes
+## Features
 
-- **Hardcore:** one active destination at a time. Reach and log it before revealing another. Changing modes does not clear the active destination.
-- **Casual:** arriving unlocks another destination immediately. If a destination is left unfinished, the next one unlocks on the following local day.
-- **Separate scores:** 100 points for arrival, up to 100 for route distance, and 50 for completing without skipping.
-- **Arrival check-in:** within 50 m, the location marker pulses and prompts the user to tap the destination pin. The app then verifies a fresh GPS fix within 50 m. A note and photo are optional.
+- Choose a walking-distance limit from 500 m to 10 km.
+- Explore in Hardcore or Casual mode, with separate scores.
+- Check in near a destination using a fresh, accurate location fix.
+- Keep visit history, optional notes, photos, and scores in local IndexedDB on the device.
+- Create and share a visit card on the device; choose whether to include the location and note.
 
-The location marker updates while the app is in the foreground. Android updates are throttled to at least one minute; the watcher stops while the app is in the background. A high-accuracy location fix is requested only for arrival verification or when the user taps the locate button.
+## Location, network, and safety
 
-The **Visits** page shows the local history and can create a 4:5 PNG share card with the visit photo, optional note, map preview, coordinates, date, and score. Location and note can be hidden before export. The image is composed on-device; Android can save it to `Documents/Randopoint` or open the system share sheet. The map preview uses OpenStreetMap tiles when online and falls back to an illustrated map.
+Location access is used to find nearby destinations and verify arrivals. Location updates stop when the app is in the background. A high-accuracy fix is requested for arrival verification or when you tap the locate button.
 
-## Maps and privacy
+The app downloads nearby path data from OpenStreetMap's Overpass services. It rounds the query center to about 100 m and calculates a route on the device. Map tiles are also loaded from OpenStreetMap. The app does not send visit photos, notes, scores, or visit history to an app backend; it has no account or app backend.
 
-Destinations are selected within a 500 m–10 km walking-distance limit on mapped streets and paths. About one in four destinations is offset 10–25 m to the side of a path; these points avoid mapped water but may be on private or inaccessible land. The app downloads nearby OpenStreetMap data from Overpass, rounds the query center to about 100 m, and calculates a path through that graph on the device. Map data can be incomplete. Map tiles and nearby path queries use the internet; the app does not send photos, notes, scores, or visit history to a backend.
+Google Fonts are currently requested from Google's font service. The walking-directions button opens Google Maps externally only when tapped and includes the destination coordinates. Its route may differ from the in-app estimate.
 
-The Google Maps button opens external walking directions. Its route may differ from the in-app route estimate. The walking-time figure is an estimate.
+Map data can be incomplete. Some destinations may be offset from a path and may be on private or inaccessible land. Do not trespass, enter unsafe areas, or rely on the app as a navigation or safety tool. Check access and local conditions before walking.
 
 ## Build a debug APK
 
+Requirements: Node.js/npm and the Android SDK/JDK versions supported by the Gradle wrapper.
+
 ```sh
-npm install
+npm ci
 npm run build
 npx cap sync android
 cd android
@@ -30,3 +33,11 @@ cd android
 ```
 
 The APK is created at `android/app/build/outputs/apk/debug/app-debug.apk`.
+
+## F-Droid listing metadata
+
+Store listing text is maintained under `fastlane/metadata/android/`. The English (`en-US`) listing is the primary listing; a Brazilian Portuguese (`pt-BR`) translation is also included. The F-Droid build recipe still needs to be validated against the published source and release revision before submission.
+
+## License
+
+The project is licensed under the GNU General Public License, version 3 only (GPL-3.0-only). See [LICENSE](LICENSE). Third-party components and resources retain their own licenses and notices.

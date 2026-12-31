@@ -1,5 +1,5 @@
 {
-  "appId": "app.randonautica.prototipo",
+  "appId": "io.github.rbmannchued.randopoint",
   "appName": "Randopoint",
   "webDir": "dist",
   "plugins": {

@@ -1,0 +1,16 @@
+Randopoint turns a walk into an exploration. Choose a distance and reveal a destination along mapped streets and paths near you.
+
+FEATURES
+• Choose a walking-distance limit from 500 m to 10 km.
+• Play in Hardcore or Casual mode, each with its own score.
+• Check in near a destination with a fresh, accurate location fix.
+• Keep a local history of visited places, with optional notes and photos.
+• Create a shareable visit card on your device and choose whether it includes your location and note.
+
+PRIVACY AND NETWORK
+Location is used to find destinations and verify arrivals. Nearby path data comes from OpenStreetMap's Overpass services; the query center is rounded to about 100 m. Map tiles are loaded from OpenStreetMap. Photos, notes, scores, and visit history stay in local app storage and are not sent to an app backend.
+
+Google Fonts are currently requested from Google's font service. The optional walking-directions button opens Google Maps externally when tapped and includes the destination coordinates.
+
+SAFETY
+Map data may be incomplete. Some destinations may be offset from a path or may be on private or inaccessible land. Do not trespass or enter unsafe areas. Randopoint is an exploration game, not a navigation or safety tool; check access and local conditions before walking.

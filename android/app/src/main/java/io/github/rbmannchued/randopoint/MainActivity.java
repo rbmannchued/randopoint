@@ -1,4 +1,4 @@
-package app.randonautica.prototipo;
+package io.github.rbmannchued.randopoint;
 
 import com.getcapacitor.BridgeActivity;
 
