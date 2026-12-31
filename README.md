@@ -17,6 +17,7 @@ Randopoint is an Android walking-exploration app built with Capacitor, Leaflet, 
   <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2.png" width="180" alt="Randopoint Hardcore mode with an active destination">
   <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/3.png" width="180" alt="Randopoint arrival celebration">
   <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/4.png" width="180" alt="Randopoint visit sharing screen">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/5.png" width="180" alt="Randopoint visit sharing screen">
 </p>
 
 ## Location, network, and safety
