@@ -323,12 +323,74 @@ async function getGraph(origin, maxDistanceMeters) {
   return graph;
 }
 
-function nearbyOffPathPoint(candidate, graph, visited, maxDistanceMeters) {
+function preferenceRandom(origin, maxDistanceMeters, preferences) {
+  const text = preferences?.text?.trim();
+  if (!text) return Math.random;
+
+  const entropy = Math.floor(Math.random() * 0x100000000);
+  const seedText = [
+    text.toLowerCase(),
+    preferences.direction ?? "any",
+    origin.lat.toFixed(4),
+    origin.lng.toFixed(4),
+    maxDistanceMeters,
+    entropy,
+  ].join(":");
+  let seed = 2166136261;
+  for (let index = 0; index < seedText.length; index += 1) {
+    seed ^= seedText.charCodeAt(index);
+    seed = Math.imul(seed, 16777619);
+  }
+
+  let value = seed >>> 0;
+  return () => {
+    value = (value + 0x6D2B79F5) >>> 0;
+    let result = value;
+    result = Math.imul(result ^ (result >>> 15), result | 1);
+    result ^= result + Math.imul(result ^ (result >>> 7), result | 61);
+    return ((result ^ (result >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function bearingDegrees(origin, destination) {
+  const lat1 = radians(origin.lat);
+  const lat2 = radians(destination.lat);
+  const deltaLng = radians(destination.lng - origin.lng);
+  const y = Math.sin(deltaLng) * Math.cos(lat2);
+  const x = Math.cos(lat1) * Math.sin(lat2) -
+    Math.sin(lat1) * Math.cos(lat2) * Math.cos(deltaLng);
+  return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+}
+
+function selectCandidate(candidates, origin, direction, random) {
+  const headings = { north: 0, east: 90, south: 180, west: 270 };
+  const desiredHeading = headings[direction];
+  if (desiredHeading === undefined) {
+    return candidates[Math.floor(random() * candidates.length)];
+  }
+
+  const bearingDifference = (candidate) => {
+    const difference = Math.abs(bearingDegrees(origin, candidate.point) - desiredHeading);
+    return Math.min(difference, 360 - difference);
+  };
+  const preferred = candidates.filter((candidate) => bearingDifference(candidate) <= 75);
+  const pool = preferred.length ? preferred : candidates;
+  const weights = pool.map((candidate) => 1 + ((75 - Math.min(75, bearingDifference(candidate))) / 75) ** 2);
+  const totalWeight = weights.reduce((sum, weight) => sum + weight, 0);
+  let pick = random() * totalWeight;
+  for (let index = 0; index < pool.length; index += 1) {
+    pick -= weights[index];
+    if (pick < 0) return pool[index];
+  }
+  return pool.at(-1);
+}
+
+function nearbyOffPathPoint(candidate, graph, visited, maxDistanceMeters, random) {
   const edges = graph.adjacency.get(candidate.id) ?? [];
   if (!edges.length) return null;
 
   for (let attempt = 0; attempt < Math.min(12, edges.length * 2); attempt += 1) {
-    const edge = edges[Math.floor(Math.random() * edges.length)];
+    const edge = edges[Math.floor(random() * edges.length)];
     const neighbor = graph.nodes.get(edge.id);
     if (!neighbor) continue;
 
@@ -339,8 +401,8 @@ function nearbyOffPathPoint(candidate, graph, visited, maxDistanceMeters) {
     const segmentLength = Math.hypot(east, north);
     if (segmentLength < 0.5 || longitudeScale < 1) continue;
 
-    const offsetMeters = 10 + Math.random() * 15;
-    const side = Math.random() < 0.5 ? -1 : 1;
+    const offsetMeters = 10 + random() * 15;
+    const side = random() < 0.5 ? -1 : 1;
     const offsetEast = (-north / segmentLength) * offsetMeters * side;
     const offsetNorth = (east / segmentLength) * offsetMeters * side;
     const location = {
@@ -356,7 +418,7 @@ function nearbyOffPathPoint(candidate, graph, visited, maxDistanceMeters) {
   return null;
 }
 
-export async function findWalkableDestination(origin, maxDistanceMeters, visited = []) {
+export async function findWalkableDestination(origin, maxDistanceMeters, visited = [], preferences = null) {
   const graph = await getGraph(origin, maxDistanceMeters);
   const snappedStart = nearestNode(origin, graph);
   if (!snappedStart || snappedStart.meters > 250) {
@@ -381,12 +443,13 @@ export async function findWalkableDestination(origin, maxDistanceMeters, visited
     throw new Error(t("noNewWalkablePoint"));
   }
 
+  const random = preferenceRandom(origin, maxDistanceMeters, preferences);
   let chosen;
   let offPath = null;
-  if (Math.random() < 0.25) {
+  if (random() < 0.25) {
     for (let attempt = 0; attempt < Math.min(32, candidates.length); attempt += 1) {
-      const candidate = candidates[Math.floor(Math.random() * candidates.length)];
-      const offset = nearbyOffPathPoint(candidate, graph, visited, maxDistanceMeters);
+      const candidate = selectCandidate(candidates, origin, preferences?.direction, random);
+      const offset = nearbyOffPathPoint(candidate, graph, visited, maxDistanceMeters, random);
       if (offset) {
         chosen = candidate;
         offPath = offset;
@@ -394,7 +457,7 @@ export async function findWalkableDestination(origin, maxDistanceMeters, visited
       }
     }
   }
-  chosen ??= candidates[Math.floor(Math.random() * candidates.length)];
+  chosen ??= selectCandidate(candidates, origin, preferences?.direction, random);
   const route = reconstructRoute(chosen.id, snappedStart.node.id, previous, graph, origin);
   if (offPath) route.push(offPath.location);
   return {

@@ -77,6 +77,60 @@
           <span class="button-arrow" aria-hidden="true">↗</span>
         </button>
 
+        <div class="generate-overlay hidden" id="generate-dialog" role="dialog" aria-modal="true" aria-labelledby="generate-dialog-title" tabindex="-1">
+          <section class="generate-dialog-card">
+            <div id="generate-choice-step">
+              <header class="generate-dialog-header">
+                <div>
+                  <span class="eyebrow" data-i18n="destinationChoiceEyebrow">LET CHANCE LEAD</span>
+                  <h2 id="generate-dialog-title" data-i18n="destinationChoiceTitle">How should we choose?</h2>
+                  <p data-i18n="destinationChoiceCopy">Keep it random, or add a small personal nudge.</p>
+                </div>
+                <button class="generate-close-button" id="close-generate-dialog" type="button" data-i18n-aria-label="closeDestinationChoice" aria-label="Close">×</button>
+              </header>
+              <div class="generate-choice-list">
+                <button class="generate-choice-option" id="leave-to-chance" type="button">
+                  <span class="generate-choice-symbol" aria-hidden="true">✳</span>
+                  <span><strong data-i18n="leaveToChance">Leave it to chance</strong><small data-i18n="leaveToChanceHint">Let Randopoint choose as usual</small></span>
+                  <span class="generate-choice-arrow" aria-hidden="true">↗</span>
+                </button>
+                <button class="generate-choice-option" id="add-influence" type="button">
+                  <span class="generate-choice-symbol" aria-hidden="true">◇</span>
+                  <span><strong data-i18n="addYourInfluence">Add your influence</strong><small data-i18n="addYourInfluenceHint">A thought and direction shape the draw</small></span>
+                  <span class="generate-choice-arrow" aria-hidden="true">↗</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="hidden" id="generate-influence-step">
+              <header class="generate-dialog-header">
+                <div>
+                  <span class="eyebrow" data-i18n="destinationChoiceEyebrow">LET CHANCE LEAD</span>
+                  <h2 id="influence-title" data-i18n="influenceTitle">Add a little influence</h2>
+                  <p data-i18n="influenceInstructions">Write something on your mind, then choose a direction for the draw.</p>
+                </div>
+                <button class="generate-close-button" id="back-to-generate-choices" type="button" data-i18n-aria-label="backToDestinationChoices" aria-label="Back">←</button>
+              </header>
+              <div class="influence-group">
+                <label class="influence-label" for="influence-text" data-i18n="influenceTextPrompt">TYPE A WORD OR THOUGHT</label>
+                <input id="influence-text" class="influence-text-input" type="text" maxlength="80" autocomplete="off" data-i18n-placeholder="influenceTextPlaceholder" placeholder="A word, a name, a short thought…" />
+              </div>
+              <div class="influence-group">
+                <span class="influence-label" id="direction-prompt" data-i18n="directionPrompt">CHOOSE A DIRECTION</span>
+                <div class="direction-choices" role="group" aria-labelledby="direction-prompt">
+                  <button class="influence-choice direction-choice" type="button" data-direction="any" data-i18n-aria-label="directionAny" aria-label="Any direction" aria-pressed="true"><span aria-hidden="true">✳</span><small data-i18n="directionAnyShort">Any</small></button>
+                  <button class="influence-choice direction-choice" type="button" data-direction="north" data-i18n-aria-label="directionNorth" aria-label="North" aria-pressed="false"><span aria-hidden="true">↑</span><small data-i18n="directionNorth">North</small></button>
+                  <button class="influence-choice direction-choice" type="button" data-direction="east" data-i18n-aria-label="directionEast" aria-label="East" aria-pressed="false"><span aria-hidden="true">→</span><small data-i18n="directionEast">East</small></button>
+                  <button class="influence-choice direction-choice" type="button" data-direction="south" data-i18n-aria-label="directionSouth" aria-label="South" aria-pressed="false"><span aria-hidden="true">↓</span><small data-i18n="directionSouth">South</small></button>
+                  <button class="influence-choice direction-choice" type="button" data-direction="west" data-i18n-aria-label="directionWest" aria-label="West" aria-pressed="false"><span aria-hidden="true">←</span><small data-i18n="directionWest">West</small></button>
+                </div>
+              </div>
+              <p class="influence-note" data-i18n="influenceNote">Your text adds a personal twist; the direction gently nudges the search that way.</p>
+              <button class="influence-generate-button" id="generate-influenced" type="button" disabled data-i18n="generateWithChoices">GENERATE WITH MY PICKS</button>
+            </div>
+          </section>
+        </div>
+
         <div class="destination-card hidden" id="destination-card">
           <div class="destination-symbol" aria-hidden="true">◎</div>
           <div class="destination-copy">
@@ -89,15 +143,6 @@
         <div class="arrival-hint hidden" id="arrival-hint" role="status" aria-live="polite" data-i18n="tapDestination">
           You’re here. Tap the glowing destination pin to check in.
         </div>
-
-        <section class="arrival-editor hidden" id="arrival-editor">
-          <label for="visit-comment" data-i18n="noteLabel">NOTE (OPTIONAL)</label>
-          <textarea id="visit-comment" maxlength="280" data-i18n-placeholder="notePlaceholder" placeholder="What did you find here?"></textarea>
-          <label class="photo-picker" for="visit-photo" data-i18n="addPhoto">ADD A PHOTO (OPTIONAL)</label>
-          <input id="visit-photo" class="file-input" type="file" accept="image/*" capture="environment" />
-          <img id="photo-preview" class="photo-preview hidden" data-i18n-alt="photoAlt" alt="Preview of your destination photo" />
-          <button class="save-visit-button" id="save-visit-button" type="button" data-i18n="saveVisit">SAVE VISITED PLACE</button>
-        </section>
 
         <section class="visited-section">
           <div class="visited-heading"><span data-i18n="discoveries">YOUR DISCOVERIES</span><strong id="visited-count">0</strong></div>
@@ -144,6 +189,27 @@
           </div>
           <p class="share-feedback hidden" id="share-feedback" role="status" aria-live="polite"></p>
           <p class="share-privacy-note" data-i18n="sharePrivacyNote">The image is created on this device. Nothing is shared until you choose an app.</p>
+        </section>
+      </div>
+
+      <div class="share-overlay hidden" id="arrival-dialog" role="dialog" aria-modal="true" aria-labelledby="arrival-dialog-title" tabindex="-1">
+        <section class="share-dialog-card arrival-dialog-card">
+          <header class="share-dialog-header">
+            <div>
+              <span class="eyebrow" data-i18n="arrivalDialogEyebrow">FIELD NOTES</span>
+              <h2 id="arrival-dialog-title" data-i18n="arrivalDialogTitle">Save this discovery</h2>
+              <p class="arrival-dialog-copy" data-i18n="arrivalDialogCopy">Add a note or photo to remember this place.</p>
+            </div>
+            <button class="share-close-button" id="close-arrival-dialog" type="button" data-i18n-aria-label="closeVisitDialog" aria-label="Close">×</button>
+          </header>
+          <section class="arrival-editor" id="arrival-editor">
+            <label for="visit-comment" data-i18n="noteLabel">NOTE (OPTIONAL)</label>
+            <textarea id="visit-comment" maxlength="280" data-i18n-placeholder="notePlaceholder" placeholder="What did you find here?"></textarea>
+            <label class="photo-picker" for="visit-photo" data-i18n="addPhoto">ADD A PHOTO (OPTIONAL)</label>
+            <input id="visit-photo" class="file-input" type="file" accept="image/*" capture="environment" />
+            <img id="photo-preview" class="photo-preview hidden" data-i18n-alt="photoAlt" alt="Preview of your destination photo" />
+            <button class="save-visit-button" id="save-visit-button" type="button" data-i18n="saveVisit">SAVE VISITED PLACE</button>
+          </section>
         </section>
       </div>
 

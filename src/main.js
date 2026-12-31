@@ -26,6 +26,11 @@ const toast = $("#toast");
 const exploreActions = $("#explore-actions");
 const backToExploreButton = $("#back-to-explore-button");
 const visitsPage = $("#visits-page");
+const generateDialog = $("#generate-dialog");
+const generateChoiceStep = $("#generate-choice-step");
+const generateInfluenceStep = $("#generate-influence-step");
+const directionChoiceButtons = [...document.querySelectorAll(".direction-choice")];
+const influenceTextInput = $("#influence-text");
 const shareDialog = $("#share-dialog");
 const arrivalCelebration = $("#arrival-celebration");
 const sharePreviewImage = $("#share-preview-image");
@@ -39,7 +44,7 @@ const destinationCard = $("#destination-card");
 const modeDescription = $("#mode-description");
 const generateLabel = $("#generate-label");
 const arrivalHint = $("#arrival-hint");
-const arrivalEditor = $("#arrival-editor");
+const arrivalDialog = $("#arrival-dialog");
 const photoInput = $("#visit-photo");
 const photoPreview = $("#photo-preview");
 const modeToggle = $("#mode-toggle");
@@ -70,6 +75,10 @@ let locationAccuracy = Infinity;
 let renderedTargetId = null;
 let arrivalIsNear = false;
 let arrivalCheckPending = false;
+let arrivalPreviousFocus = null;
+let generatePreviousFocus = null;
+let selectedInfluenceText = "";
+let selectedInfluenceDirection = "any";
 let activeShareVisit = null;
 let shareImageBlob = null;
 let sharePreviewUrl = null;
@@ -81,7 +90,7 @@ const visitMarkers = new Map();
 const map = L.map("map", {
   zoomControl: false,
   attributionControl: true,
-  scrollWheelZoom: false,
+  scrollWheelZoom: true,
 }).setView([0, 0], 2);
 
 L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
@@ -189,10 +198,7 @@ function syncTargetOnMap() {
     alt: t("destinationPinAria"),
     keyboard: true,
   }).addTo(map);
-  targetMarker.on("click", () => {
-    if (arrivalIsNear) beginArrival();
-    else showToast(t("getCloserFirst"));
-  });
+  targetMarker.on("click", beginArrival);
   if (target.route?.length > 1) {
     directionLine = L.polyline(target.route, {
       color: "#c6ed66",
@@ -216,10 +222,12 @@ function updateArrivalVisibility() {
     return;
   }
   const distance = distanceMeters(userLocation, target.location);
-  if (locationAccuracy <= ARRIVAL_ACCURACY_METERS && distance <= ARRIVAL_RADIUS_METERS) arrivalIsNear = true;
+  const requiresPreciseLocation = Capacitor.isNativePlatform();
+  if ((!requiresPreciseLocation || locationAccuracy <= ARRIVAL_ACCURACY_METERS) &&
+      distance <= ARRIVAL_RADIUS_METERS) arrivalIsNear = true;
   else if (distance > ARRIVAL_RADIUS_METERS + ARRIVAL_HYSTERESIS_METERS ||
-      locationAccuracy > ARRIVAL_ACCURACY_METERS + ARRIVAL_HYSTERESIS_METERS) arrivalIsNear = false;
-  arrivalHint.classList.toggle("hidden", !arrivalIsNear || !arrivalEditor.classList.contains("hidden"));
+      (requiresPreciseLocation && locationAccuracy > ARRIVAL_ACCURACY_METERS + ARRIVAL_HYSTERESIS_METERS)) arrivalIsNear = false;
+  arrivalHint.classList.toggle("hidden", !arrivalIsNear || !arrivalDialog.classList.contains("hidden"));
   userMarker?.getElement()?.querySelector(".user-marker")?.classList.toggle("nearby", arrivalIsNear);
   targetMarker?.getElement()?.querySelector(".target-marker")?.classList.toggle("nearby", arrivalIsNear);
 }
@@ -605,15 +613,16 @@ async function compressPhoto(file) {
 }
 
 function getPosition({ highAccuracy = false } = {}) {
+  const maximumAge = highAccuracy ? 0 : 15000;
   if (Capacitor.isNativePlatform()) {
-    return Geolocation.getCurrentPosition({ enableHighAccuracy: highAccuracy, timeout: 15000, maximumAge: 15000 });
+    return Geolocation.getCurrentPosition({ enableHighAccuracy: highAccuracy, timeout: 15000, maximumAge });
   }
   return new Promise((resolve, reject) => {
     if (!navigator.geolocation) return reject(new Error(t("noBrowserLocation")));
     navigator.geolocation.getCurrentPosition(
       ({ coords }) => resolve({ coords }),
       reject,
-      { enableHighAccuracy: highAccuracy, timeout: 15000, maximumAge: 15000 },
+      { enableHighAccuracy: highAccuracy, timeout: 15000, maximumAge },
     );
   });
 }
@@ -708,7 +717,49 @@ function newId() {
   return globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
-async function generateTarget() {
+function resetInfluenceChoices() {
+  selectedInfluenceText = "";
+  influenceTextInput.value = "";
+  selectedInfluenceDirection = "any";
+  directionChoiceButtons.forEach((button) => {
+    button.setAttribute("aria-pressed", String(button.dataset.direction === "any"));
+  });
+  $("#generate-influenced").disabled = true;
+}
+
+function updateInfluenceGenerateButton() {
+  selectedInfluenceText = influenceTextInput.value.trim();
+  $("#generate-influenced").disabled = !selectedInfluenceText;
+}
+
+function openGenerateDialog() {
+  if (!state || generateButton.disabled) return;
+  generatePreviousFocus = document.activeElement;
+  resetInfluenceChoices();
+  generateChoiceStep.classList.remove("hidden");
+  generateInfluenceStep.classList.add("hidden");
+  generateDialog.setAttribute("aria-labelledby", "generate-dialog-title");
+  generateDialog.classList.remove("hidden");
+  document.body.classList.add("generate-dialog-open");
+  $("#leave-to-chance").focus();
+}
+
+function closeGenerateDialog() {
+  generateDialog.classList.add("hidden");
+  document.body.classList.remove("generate-dialog-open");
+  if (generatePreviousFocus?.isConnected) generatePreviousFocus.focus();
+  generatePreviousFocus = null;
+}
+
+function openInfluenceChoices() {
+  generateChoiceStep.classList.add("hidden");
+  generateInfluenceStep.classList.remove("hidden");
+  generateDialog.setAttribute("aria-labelledby", "influence-title");
+  influenceTextInput.focus();
+}
+
+async function generateTarget(preferences = null) {
+  if (!state) return;
   if (state.mode === "hardcore" && state.targets.hardcore) return;
   if (state.mode === "noob" && state.noobGeneratedDay === localDayKey() && state.targets.noob) {
     showToast(t("alreadyRevealed"));
@@ -717,14 +768,18 @@ async function generateTarget() {
 
   generateButton.disabled = true;
   generateLabel.textContent = t("searchingPaths");
+  const oldTarget = state.targets[state.mode];
+  const coordinatesToAvoid = oldTarget
+    ? [...state.visitedCoordinates, oldTarget.location]
+    : state.visitedCoordinates;
   try {
     if (!userLocation) await refreshLocation({ center: false });
     const newTarget = await findWalkableDestination(
       userLocation,
       Number(radiusInput.value),
-      state.visitedCoordinates,
+      coordinatesToAvoid,
+      preferences,
     );
-    const oldTarget = state.targets[state.mode];
     if (state.mode === "noob" && oldTarget) state.skipped.noob += 1;
     state.targets[state.mode] = {
       id: newId(),
@@ -748,31 +803,39 @@ async function generateTarget() {
 async function beginArrival() {
   const target = currentTarget();
   if (!target || arrivalCheckPending) return;
-  if (!arrivalEditor.classList.contains("hidden")) {
-    arrivalEditor.scrollIntoView({ behavior: "smooth", block: "nearest" });
-    return;
-  }
+  if (!arrivalDialog.classList.contains("hidden")) return;
   arrivalCheckPending = true;
   try {
     const position = await getPosition({ highAccuracy: true });
     applyPosition(position);
     const gap = distanceMeters(userLocation, target.location);
-    if (locationAccuracy > ARRIVAL_ACCURACY_METERS) {
-      showToast(t("gpsNeedsPrecision"));
-      return;
-    }
     if (gap > ARRIVAL_RADIUS_METERS) {
       showToast(t("tooFarToLog", { distance: Math.round(gap) }));
       return;
     }
-    arrivalEditor.classList.remove("hidden");
+    if (Capacitor.isNativePlatform() && locationAccuracy > ARRIVAL_ACCURACY_METERS) {
+      showToast(t("gpsNeedsPrecision"));
+      return;
+    }
     arrivalHint.classList.add("hidden");
-    arrivalEditor.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    arrivalPreviousFocus = document.activeElement;
+    arrivalDialog.classList.remove("hidden");
+    document.body.classList.add("arrival-dialog-open");
+    $("#visit-comment").focus();
   } catch {
     showToast(t("verifyLocation"));
   } finally {
     arrivalCheckPending = false;
   }
+}
+
+function closeArrivalDialog(force = false) {
+  if (!force && $("#save-visit-button").disabled) return;
+  arrivalDialog.classList.add("hidden");
+  document.body.classList.remove("arrival-dialog-open");
+  if (arrivalPreviousFocus?.isConnected) arrivalPreviousFocus.focus();
+  arrivalPreviousFocus = null;
+  updateArrivalVisibility();
 }
 
 async function saveArrival() {
@@ -803,7 +866,7 @@ async function saveArrival() {
     $("#visit-comment").value = "";
     photoInput.value = "";
     clearPhotoPreview();
-    arrivalEditor.classList.add("hidden");
+    closeArrivalDialog(true);
     await renderVisits();
     syncModeUI();
     showArrivalCelebration(points);
@@ -822,8 +885,45 @@ radiusInput.addEventListener("input", () => {
   }
 });
 
-generateButton.addEventListener("click", generateTarget);
+generateButton.addEventListener("click", openGenerateDialog);
+$("#leave-to-chance").addEventListener("click", () => {
+  closeGenerateDialog();
+  generateTarget();
+});
+$("#add-influence").addEventListener("click", openInfluenceChoices);
+$("#close-generate-dialog").addEventListener("click", closeGenerateDialog);
+$("#back-to-generate-choices").addEventListener("click", () => {
+  generateInfluenceStep.classList.add("hidden");
+  generateChoiceStep.classList.remove("hidden");
+  generateDialog.setAttribute("aria-labelledby", "generate-dialog-title");
+  $("#add-influence").focus();
+});
+generateDialog.addEventListener("click", (event) => {
+  if (event.target === generateDialog) closeGenerateDialog();
+});
+influenceTextInput.addEventListener("input", updateInfluenceGenerateButton);
+directionChoiceButtons.forEach((button) => {
+  button.addEventListener("click", () => {
+    selectedInfluenceDirection = button.dataset.direction;
+    directionChoiceButtons.forEach((choice) => {
+      choice.setAttribute("aria-pressed", String(choice === button));
+    });
+  });
+});
+$("#generate-influenced").addEventListener("click", () => {
+  if (!selectedInfluenceText) return;
+  const preferences = {
+    text: selectedInfluenceText,
+    direction: selectedInfluenceDirection,
+  };
+  closeGenerateDialog();
+  generateTarget(preferences);
+});
 $("#save-visit-button").addEventListener("click", saveArrival);
+$("#close-arrival-dialog").addEventListener("click", () => closeArrivalDialog());
+arrivalDialog.addEventListener("click", (event) => {
+  if (event.target === arrivalDialog) closeArrivalDialog();
+});
 locateButton.addEventListener("click", () => refreshLocation({ center: true, highAccuracy: true }).catch(() => {}));
 $("#open-visits-button").addEventListener("click", showVisitsPage);
 $("#open-visits-button-panel").addEventListener("click", showVisitsPage);
@@ -835,7 +935,9 @@ shareDialog.addEventListener("click", (event) => {
 });
 document.addEventListener("keydown", (event) => {
   if (event.key !== "Escape") return;
-  if (!arrivalCelebration.classList.contains("hidden")) closeArrivalCelebration();
+  if (!generateDialog.classList.contains("hidden")) closeGenerateDialog();
+  else if (!arrivalDialog.classList.contains("hidden")) closeArrivalDialog();
+  else if (!arrivalCelebration.classList.contains("hidden")) closeArrivalCelebration();
   else if (!shareDialog.classList.contains("hidden")) closeShareDialog();
 });
 shareLocationToggle.addEventListener("change", renderSharePreview);
@@ -863,7 +965,6 @@ document.querySelectorAll(".mode-option").forEach((button) => {
     state.mode = button.dataset.mode;
     modeMenu.classList.add("hidden");
     modeToggle.setAttribute("aria-expanded", "false");
-    arrivalEditor.classList.add("hidden");
     $("#visit-comment").value = "";
     photoInput.value = "";
     clearPhotoPreview();

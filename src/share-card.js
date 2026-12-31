@@ -202,13 +202,15 @@ export async function createVisitShareImage(visit, {
 
   const logo = await loadImage(new URL("/randopoint-owl.svg", window.location.href).href).catch(() => null);
   if (logo) context.drawImage(logo, 64, 48, 84, 84);
+  const brandX = 168;
   context.fillStyle = "#f4f2ed";
   context.font = "700 34px 'DM Sans', sans-serif";
-  context.fillText("RANDO", 168, 91);
+  context.fillText("RANDO", brandX, 91);
+  const pointX = brandX + context.measureText("RANDO").width + 8;
   context.fillStyle = "#a5a69d";
   context.font = "400 34px 'DM Sans', sans-serif";
-  context.fillText("POINT", 284, 91);
-  drawLabel(context, t("shareCardEyebrow"), 168, 121, "#c6ed66");
+  context.fillText("POINT", pointX, 91);
+  drawLabel(context, t("shareCardEyebrow"), brandX, 121, "#c6ed66");
 
   context.fillStyle = "#f4f2ed";
   context.font = "500 27px 'Playfair Display', serif";
