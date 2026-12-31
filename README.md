@@ -10,6 +10,15 @@ Randopoint is an Android walking-exploration app built with Capacitor, Leaflet, 
 - Keep visit history, optional notes, photos, and scores in local IndexedDB on the device.
 - Create and share a visit card on the device; choose whether to include the location and note.
 
+## Screenshots
+
+<p>
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1.png" width="180" alt="Randopoint Casual mode and nearby map">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2.png" width="180" alt="Randopoint Hardcore mode with an active destination">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/3.png" width="180" alt="Randopoint arrival celebration">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/4.png" width="180" alt="Randopoint visit sharing screen">
+</p>
+
 ## Location, network, and safety
 
 Location access is used to find nearby destinations and verify arrivals. Location updates stop when the app is in the background. A high-accuracy fix is requested for arrival verification or when you tap the locate button.
