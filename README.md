@@ -1,6 +1,10 @@
-# Randopoint
+<p align="center">
+  <img src="public/randopoint-owl.svg" alt="Randopoint owl logo" width="120">
+</p>
 
-Randopoint is an Android walking-exploration app built with Capacitor, Leaflet, and OpenStreetMap. It picks destinations along mapped paths and lets you record the places you visit.
+<h1 align="center">Randopoint</h1>
+
+<p align="center">An Android walking-exploration app built with Capacitor, Leaflet, and OpenStreetMap. Discover destinations along mapped paths and record the places you visit.</p>
 
 ## Features
 
