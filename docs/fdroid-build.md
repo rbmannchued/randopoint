@@ -34,24 +34,29 @@ npm ci --ignore-scripts
 npm run android:fdroid
 ```
 
-The recipe also needs Node.js and Java 17 available. One pinned Node.js setup
-for the F-Droid metadata is:
+The recipe also needs Node.js. Debian Trixie buildservers provide OpenJDK 21
+as the default Java, which is compatible with this project. Do not install or
+set `JAVA_HOME` to Java 17; it is not available in Trixie.
+
+One pinned Node.js setup for the F-Droid metadata is:
 
 ```yaml
 sudo:
   - apt-get update
-  - apt-get install -y ca-certificates curl xz-utils openjdk-17-jdk-headless
+  - apt-get install -y ca-certificates curl xz-utils
   - curl -fsSLo /tmp/node.tar.xz https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-x64.tar.xz
   - echo 'e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17  /tmp/node.tar.xz' | sha256sum -c -
   - tar -xJf /tmp/node.tar.xz --strip-components=1 -C /usr/local
 ```
 
-The metadata should remove `android/gradle/wrapper/gradle-wrapper.jar` and run
-the build with `JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64` and
-`PATH=/usr/local/bin:$JAVA_HOME/bin:$PATH`. The output path above is the
-unsigned APK F-Droid expects to sign.
+The metadata should remove `android/gradle/wrapper/gradle-wrapper.jar` and put
+`/usr/local/bin` on `PATH`. The output path above is the unsigned APK F-Droid
+expects to sign.
+
+Android location uses the platform `LocationManager`, not Google Play Services.
+This keeps proprietary Google location classes out of the F-Droid APK.
 
 **Pin the metadata build to a published source revision that contains these
-changes.** The existing `v1.0.1` tag predates the locally bundled fonts and
-build helper, so it must not be used for that build. This recipe has been
-tested locally; an F-Droid build-server run and review are still required.
+changes.** A new source release/tag is required before updating the F-Droid
+metadata. This recipe has been tested locally; an F-Droid build-server run and
+review are still required.

@@ -1,7 +1,6 @@
 import L from "leaflet";
-import { Geolocation } from "@capacitor/geolocation";
 import { Browser } from "@capacitor/browser";
-import { Capacitor } from "@capacitor/core";
+import { Capacitor, registerPlugin } from "@capacitor/core";
 import { Directory, Filesystem } from "@capacitor/filesystem";
 import { Share } from "@capacitor/share";
 import { completeVisit, deleteVisit, getVisits, loadState, saveState } from "./storage.js";
@@ -9,6 +8,8 @@ import { distanceMeters, findWalkableDestination } from "./routing.js";
 import { applyTranslations, locale, t } from "./i18n.js";
 import { createVisitShareImage } from "./share-card.js";
 import "./style.css";
+
+const Geolocation = registerPlugin("Geolocation");
 
 applyTranslations();
 
@@ -221,12 +222,14 @@ function updateArrivalVisibility() {
     targetMarker?.getElement()?.querySelector(".target-marker")?.classList.remove("nearby");
     return;
   }
+  const wasNear = arrivalIsNear;
   const distance = distanceMeters(userLocation, target.location);
   const requiresPreciseLocation = Capacitor.isNativePlatform();
   if ((!requiresPreciseLocation || locationAccuracy <= ARRIVAL_ACCURACY_METERS) &&
       distance <= ARRIVAL_RADIUS_METERS) arrivalIsNear = true;
   else if (distance > ARRIVAL_RADIUS_METERS + ARRIVAL_HYSTERESIS_METERS ||
       (requiresPreciseLocation && locationAccuracy > ARRIVAL_ACCURACY_METERS + ARRIVAL_HYSTERESIS_METERS)) arrivalIsNear = false;
+  if (!wasNear && arrivalIsNear) vibrateForArrival();
   arrivalHint.classList.toggle("hidden", !arrivalIsNear || !arrivalDialog.classList.contains("hidden"));
   userMarker?.getElement()?.querySelector(".user-marker")?.classList.toggle("nearby", arrivalIsNear);
   targetMarker?.getElement()?.querySelector(".target-marker")?.classList.toggle("nearby", arrivalIsNear);
@@ -485,6 +488,58 @@ function closeArrivalCelebration() {
   generateButton.focus();
 }
 
+function vibrateForArrival() {
+  try {
+    navigator.vibrate?.([100, 60, 180]);
+  } catch {
+    // Vibration is optional and may not be supported by the device.
+  }
+}
+
+let arrivalAudioContext = null;
+
+function prepareArrivalAudio() {
+  try {
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass) return null;
+    arrivalAudioContext ??= new AudioContextClass();
+    if (arrivalAudioContext.state === "suspended") {
+      arrivalAudioContext.resume().catch(() => {});
+    }
+    return arrivalAudioContext;
+  } catch {
+    return null;
+  }
+}
+
+function playArrivalSound(context) {
+  if (!context) return;
+  try {
+    const notes = [
+      { frequency: 660, start: 0, duration: 0.16 },
+      { frequency: 880, start: 0.14, duration: 0.28 },
+    ];
+    const now = context.currentTime;
+    for (const note of notes) {
+      const oscillator = context.createOscillator();
+      const volume = context.createGain();
+      const start = now + note.start;
+      const end = start + note.duration;
+      oscillator.type = "sine";
+      oscillator.frequency.setValueAtTime(note.frequency, start);
+      volume.gain.setValueAtTime(0.0001, start);
+      volume.gain.exponentialRampToValueAtTime(0.16, start + 0.025);
+      volume.gain.exponentialRampToValueAtTime(0.0001, end);
+      oscillator.connect(volume);
+      volume.connect(context.destination);
+      oscillator.start(start);
+      oscillator.stop(end + 0.01);
+    }
+  } catch {
+    // Audio feedback is optional and must not interrupt saving the visit.
+  }
+}
+
 function shareFilename(visit) {
   const day = new Date(visit.visitedAt).toISOString().slice(0, 10);
   return `randopoint-visit-${day}-${String(visit.id).slice(0, 8)}.png`;
@@ -614,7 +669,7 @@ async function compressPhoto(file) {
 
 function getPosition({ highAccuracy = false } = {}) {
   const maximumAge = highAccuracy ? 0 : 15000;
-  if (Capacitor.isNativePlatform()) {
+  if (Capacitor.getPlatform() === "android") {
     return Geolocation.getCurrentPosition({ enableHighAccuracy: highAccuracy, timeout: 15000, maximumAge });
   }
   return new Promise((resolve, reject) => {
@@ -672,7 +727,7 @@ async function startLocationWatch() {
     }
   };
   try {
-    if (Capacitor.isNativePlatform()) {
+    if (Capacitor.getPlatform() === "android") {
       locationWatchId = await Geolocation.watchPosition({
         enableHighAccuracy: false,
         timeout: 30000,
@@ -698,7 +753,7 @@ async function stopLocationWatch() {
   if (!locationWatchId) return;
   const id = locationWatchId;
   locationWatchId = null;
-  if (Capacitor.isNativePlatform()) await Geolocation.clearWatch({ id });
+  if (Capacitor.getPlatform() === "android") await Geolocation.clearWatch({ id });
   else navigator.geolocation?.clearWatch(id);
 }
 
@@ -843,6 +898,7 @@ async function saveArrival() {
   if (!target) return;
   const saveButton = $("#save-visit-button");
   saveButton.disabled = true;
+  const audioContext = prepareArrivalAudio();
   try {
     const mode = state.mode;
     const points = scoreForTarget(target);
@@ -862,6 +918,7 @@ async function saveArrival() {
     nextState.targets[mode] = null;
     nextState.visitedCoordinates.push(visit.location);
     await completeVisit(visit, nextState);
+    playArrivalSound(audioContext);
     state = nextState;
     $("#visit-comment").value = "";
     photoInput.value = "";

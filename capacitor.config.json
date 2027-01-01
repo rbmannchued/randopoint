@@ -1,10 +1,5 @@
 {
   "appId": "io.github.rbmannchued.randopoint",
   "appName": "Randopoint",
-  "webDir": "dist",
-  "plugins": {
-    "Geolocation": {
-      "permissions": ["location"]
-    }
-  }
+  "webDir": "dist"
 }

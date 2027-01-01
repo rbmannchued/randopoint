@@ -26,7 +26,7 @@
 
 ## Location, network, and safety
 
-Location access is used to find nearby destinations and verify arrivals. Location updates stop when the app is in the background. A high-accuracy fix is requested for arrival verification or when you tap the locate button.
+Location access is used to find nearby destinations and verify arrivals. On Android, the app uses the platform `LocationManager` providers and does not require Google Play Services; the available location methods depend on the device and its enabled location services. Location updates stop when the app is in the background. A high-accuracy fix is requested for arrival verification or when you tap the locate button.
 
 The app downloads nearby path data from OpenStreetMap's Overpass services. It rounds the query center to about 100 m and calculates a route on the device. Map tiles are also loaded from OpenStreetMap. The app does not send visit photos, notes, scores, or visit history to an app backend; it has no account or app backend.
 
@@ -59,7 +59,7 @@ The unsigned release APK is created at `android/app/build/outputs/apk/release/ap
 
 ## F-Droid listing metadata
 
-Store listing text is maintained under `fastlane/metadata/android/`. The English (`en-US`) listing is the primary listing; a Brazilian Portuguese (`pt-BR`) translation is also included. See the [F-Droid build notes](docs/fdroid-build.md) for the raw build command and toolchain. The recipe still needs to be pinned to a published source revision containing these changes and validated by F-Droid before submission.
+Store listing text is maintained under `fastlane/metadata/android/`. The English (`en-US`) listing is the primary listing; a Brazilian Portuguese (`pt-BR`) translation is also included. See the [F-Droid build notes](docs/fdroid-build.md) for the raw build command and toolchain.
 
 ## License
 
