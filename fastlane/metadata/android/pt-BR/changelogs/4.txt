@@ -1,0 +1,3 @@
+A localização no Android agora usa os provedores integrados ao sistema, sem depender do Google Play Services.
+O celular vibra ao se aproximar do destino e toca um som ao salvar uma visita.
+Melhorias de compatibilidade com o F-Droid.

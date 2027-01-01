@@ -1,0 +1,3 @@
+Android location now uses the platform's built-in providers instead of Google Play Services.
+Vibrate when you get near a destination and hear a confirmation tone when saving a visit.
+Improve F-Droid compatibility.
