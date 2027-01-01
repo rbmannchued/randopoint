@@ -10,7 +10,7 @@ FEATURES
 PRIVACY AND NETWORK
 Location is used to find destinations and verify arrivals. Nearby path data comes from OpenStreetMap's Overpass services; the query center is rounded to about 100 m. Map tiles are loaded from OpenStreetMap. Photos, notes, scores, and visit history stay in local app storage and are not sent to an app backend.
 
-Google Fonts are currently requested from Google's font service. The optional walking-directions button opens Google Maps externally when tapped and includes the destination coordinates.
+Fonts are bundled with the app and do not need to be fetched from Google Fonts. The optional walking-directions button opens Google Maps externally when tapped and includes the destination coordinates.
 
 SAFETY
 Map data may be incomplete. Some destinations may be offset from a path or may be on private or inaccessible land. Do not trespass or enter unsafe areas. Randopoint is an exploration game, not a navigation or safety tool; check access and local conditions before walking.

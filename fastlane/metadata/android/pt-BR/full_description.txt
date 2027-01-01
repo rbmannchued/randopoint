@@ -10,7 +10,7 @@ RECURSOS
 PRIVACIDADE E INTERNET
 A localização é usada para encontrar destinos e verificar chegadas. Os dados de caminhos próximos vêm dos serviços Overpass do OpenStreetMap; o centro da consulta é arredondado para cerca de 100 m. Os mapas são carregados do OpenStreetMap. Fotos, anotações, pontuações e histórico ficam no armazenamento local do app e não são enviados a um servidor do app.
 
-As fontes Google Fonts são solicitadas atualmente ao serviço de fontes do Google. O botão opcional de direções abre o Google Maps externamente quando tocado e inclui as coordenadas do destino.
+As fontes estão incluídas no app e não precisam ser baixadas do Google Fonts. O botão opcional de direções abre o Google Maps externamente quando tocado e inclui as coordenadas do destino.
 
 SEGURANÇA
 Os dados do mapa podem estar incompletos. Alguns destinos podem ficar deslocados do caminho ou em áreas privadas ou inacessíveis. Não invada propriedades nem entre em áreas inseguras. Randopoint é um jogo de exploração, não uma ferramenta de navegação ou segurança; confira o acesso e as condições locais antes de caminhar.
