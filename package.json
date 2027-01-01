@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite --host 0.0.0.0",
     "build": "vite build",
-    "android:sync": "npm run build && cap sync android",
+    "android:sync": "npm run build && node scripts/patch-capacitor-cli.mjs && cap sync android",
+    "android:fdroid": "npm run build && node scripts/patch-capacitor-cli.mjs && cap sync android && node scripts/build-android-fdroid.mjs",
     "android:open": "cap open android"
   },
   "dependencies": {
@@ -16,11 +17,16 @@
     "@capacitor/filesystem": "^6.0.4",
     "@capacitor/geolocation": "^6.0.2",
     "@capacitor/share": "^6.0.4",
-    "leaflet": "^1.9.4",
-    "nvm": "^0.0.4"
+    "leaflet": "^1.9.4"
   },
   "devDependencies": {
     "@capacitor/cli": "^6.2.4",
-    "vite": "^5.4.21"
+    "vite": "^6.4.6"
+  },
+  "overrides": {
+    "@capacitor/cli": {
+      "rimraf": "6.1.7",
+      "tar": "8.2.2"
+    }
   }
 }

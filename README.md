@@ -30,7 +30,7 @@ Location access is used to find nearby destinations and verify arrivals. Locatio
 
 The app downloads nearby path data from OpenStreetMap's Overpass services. It rounds the query center to about 100 m and calculates a route on the device. Map tiles are also loaded from OpenStreetMap. The app does not send visit photos, notes, scores, or visit history to an app backend; it has no account or app backend.
 
-Google Fonts are currently requested from Google's font service. The walking-directions button opens Google Maps externally only when tapped and includes the destination coordinates. Its route may differ from the in-app estimate.
+Fonts are bundled with the app and do not need to be fetched from Google Fonts. The walking-directions button opens Google Maps externally only when tapped and includes the destination coordinates. Its route may differ from the in-app estimate.
 
 Map data can be incomplete. Some destinations may be offset from a path and may be on private or inaccessible land. Do not trespass, enter unsafe areas, or rely on the app as a navigation or safety tool. Check access and local conditions before walking.
 
@@ -48,10 +48,19 @@ cd android
 
 The APK is created at `android/app/build/outputs/apk/debug/app-debug.apk`.
 
+## Build an unsigned Android release
+
+```sh
+npm ci --ignore-scripts
+npm run android:fdroid
+```
+
+The unsigned release APK is created at `android/app/build/outputs/apk/release/app-release-unsigned.apk`. For an F-Droid build, install the pinned Node.js toolchain and run `FDROID_GRADLE=system npm run android:fdroid` after `npm ci --ignore-scripts`.
+
 ## F-Droid listing metadata
 
-Store listing text is maintained under `fastlane/metadata/android/`. The English (`en-US`) listing is the primary listing; a Brazilian Portuguese (`pt-BR`) translation is also included. The F-Droid build recipe still needs to be validated against the published source and release revision before submission.
+Store listing text is maintained under `fastlane/metadata/android/`. The English (`en-US`) listing is the primary listing; a Brazilian Portuguese (`pt-BR`) translation is also included. See the [F-Droid build notes](docs/fdroid-build.md) for the raw build command and toolchain. The recipe still needs to be pinned to a published source revision containing these changes and validated by F-Droid before submission.
 
 ## License
 
-The project is licensed under the GNU General Public License, version 3 only (GPL-3.0-only). See [LICENSE](LICENSE). Third-party components and resources retain their own licenses and notices.
+The project is licensed under the GNU General Public License, version 3 only (GPL-3.0-only). See [LICENSE](LICENSE). The bundled DM Sans, DM Mono, and Playfair Display font files are under the SIL Open Font License; their license texts are in `src/assets/fonts/`. Other third-party components and resources retain their own licenses and notices.
